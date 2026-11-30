@@ -77,9 +77,70 @@ void initSineTable()
     }
 }
 
+constexpr uint16_t RING_SIZE = 2560*3;
+uint32_t ring_buffer[RING_SIZE];
+uint16_t ring_head = 0;
+uint16_t ring_tail = 0;
+
+void ring_write(const uint32_t * data, uint16_t length)
+{
+    uint16_t index = 0;
+    while (length--)
+    {
+        ring_buffer[ring_head++] = data[index++];
+        ring_head %= RING_SIZE;
+        if (ring_head == ring_tail)
+        {
+            Serial.println("Ring buffer overflow\r\n");
+        }
+    }
+//    Serial.printf("ring_write head %u tail %u\r\n", ring_head, ring_tail);
+}
+
+uint32_t ring_read()
+{
+    if (ring_head == ring_tail)
+    {
+        // Underflow, send silence
+        return 0;
+    }
+    return ring_buffer[ring_tail];
+//    uint32_t data = ring_buffer[ring_tail++];
+//    ring_tail %= RING_SIZE;
+//    return data;
+}
+
+// Advance the tail pointer to the next output sample
+void ring_advance()
+{
+    static uint32_t error = 0;
+//    uint32_t advance = INPUT_RATE / AUDIO_RATE;
+
+//    Serial.printf("ring_advance entry: ring_head %u ring_tail %u error %u\r\n", ring_head, ring_tail, error);
+    if (ring_tail == ring_head)
+    {
+        return;
+    }
+    error += INPUT_RATE % AUDIO_RATE;
+    if (error >= AUDIO_RATE)
+    {
+        ring_tail++;
+        ring_tail %= RING_SIZE;
+        error -= AUDIO_RATE;
+    }
+
+    for (auto ii = 0; ii < ring_advance_size && (ring_tail != ring_head); ii++)
+    {
+        ring_tail++;
+        ring_tail %= RING_SIZE;
+    }
+//    ring_tail = (ring_tail + ring_advance_size) % RING_SIZE;
+//    Serial.printf("ring_advance exit: ring_head %u ring_tail %u error %u\r\n", ring_head, ring_tail, error);
+}
+
 void audio_data_callback(const uint8_t * data, uint32_t length)
 {
-    printf("callback\r\n");
+    ring_write(reinterpret_cast<const uint32_t *>(data), length/sizeof(uint32_t));
 //    memcpy(a2dp_incoming, data, length);
 //    a2dp_incoming_length = length;
 //    const int16_t * samples = (const int16_t *)data;
@@ -119,6 +180,7 @@ void cmd_frequency(uint16_t param)
 
 extern Command commands_main[];
 
+const char help_toggle_verbose[] PROGMEM="Toggle Verbose";
 const char help_audio_input[] PROGMEM="Audio Input";
 const char help_param0[] PROGMEM="param = 0";
 const char help_frequency[] PROGMEM="Set Frequency Hz (param)";
@@ -194,6 +256,7 @@ void setup()
     timerAlarm(audioTimer, 1e6/AUDIO_RATE, true, 0);
 
     a2dp_sink.set_stream_reader(audio_data_callback, false);
+    a2dp_sink.set_sample_rate_callback(rate_callback);
     printf("Starting BT\r\n");
     a2dp_sink.start("Ultrasonic Speaker");
 
@@ -223,24 +286,21 @@ void loop()
             next_sweep = millis() + 5;
             float new_freq = sweep_low + ((sweep_high - sweep_low) * ((float)sine_table[sweep_index])/256.0f);
             phase_inc = (uint32_t)(new_freq * 4294967296.0 / AUDIO_RATE);
-//            phase += phase_inc;
-//            current_duty = duty_table[phase >> 24];
-//            Serial.printf("current_durty %d\r\n", current_duty);
         }
         else if (AUDIO_SOURCE == mode)
         {
-            if (sample_pos < a2dp_incoming_length)
+              uint32_t data(ring_read());
+              const StereoSample * sample = reinterpret_cast<StereoSample *>(&data);
+              int16_t mono = (sample->left + sample->right)/2; 
+              float audio = (float)mono / 32768.0f;
+              float envelope = sqrt(1.0f + MODULATION_DEPTH * audio);
+              current_duty = (uint8_t)(envelope * 127.0f);
+            if (verbose)
             {
-                uint16_t left = a2dp_incoming[sample_pos];
-                uint16_t right = a2dp_incoming[sample_pos + 1];
-                uint16_t mono = ((left + right) / 2) >> 8;
-                current_duty = mono;
-                sample_pos +=2; // skip left and right
+                Serial.printf("left %d right %d mono %d envelope %f current_duty %u\r\n", sample->left, sample->right, mono, envelope, current_duty);
             }
-            else
-            {
-                a2dp_incoming_length = 0;
-            }
+//            current_duty = mono >> 8;
+            ring_advance();
         }
 
         if (current_duty != prevDuty)

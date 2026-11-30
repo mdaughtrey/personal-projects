@@ -8,7 +8,7 @@ PLATFORM=esp32:esp32:esp32
 IMAGE=${PROJ}.ino.bin
 ACLI=arduino-cli
 
-all: b u
+all: b u s
 	
 # Build
 b:
