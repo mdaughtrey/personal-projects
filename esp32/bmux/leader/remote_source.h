@@ -2,9 +2,11 @@
 #define __REMOTESOURCE_H__   
 
 #include "sources.h"
+#include <string>
 
 class remote_source : public source {
 public:
+    uint8_t i2c_address;
     remote_source(uint8_t i2c_address);
     void play();
     void pause();
@@ -13,8 +15,13 @@ public:
     void prev_track();
     void volume_up();
     void volume_down();
+    void connect();
     void disconnect();
     void forget();
+    void activate();
+    void deactivate();
+    std::string get_name();
+    std::string get_status();
 };
 
 

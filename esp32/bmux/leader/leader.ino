@@ -1,12 +1,18 @@
-//#include <AudioTools.h>
+#include <Wire.h>
 #include <local_source.h>
 #include <remote_source.h>
 
 #ifdef LEADER
-constexpr char DEVICE_NAME[] = "Bmux0";
-#endif // LEADER
-                      //
+constexpr uint8_t NUM_SOURCES = 1;
+#else // LEADER
+#include <vector>
 constexpr uint8_t NUM_SOURCES = 4;
+#endif // LEADER
+// I2S pins for ESP32 D1 Mini
+constexpr uint8_t I2S_DOUT = 25;
+constexpr uint8_t I2S_BCLK = 26;
+constexpr uint8_t I2S_LRC = 32;
+
 
 typedef struct
 {
@@ -16,23 +22,19 @@ typedef struct
 }Command;
 #define FSH(s) reinterpret_cast<const __FlashStringHelper *>(s)
 
+I2SClass i2s;
+BluetoothA2DPSink a2dp_sink(i2s);
+
 Command * commandset;
 int16_t param;
 uint8_t selected_source = 0;
 bool verbose = false;
-//source * sources[] = { new local_source(DEVICE_NAME), new remote_source(0x51), new remote_source(0x52), new remote_source(0x53) };
-//source * sources[];
-source * sources[NUM_SOURCES] = { new local_source(DEVICE_NAME), nullptr, nullptr, nullptr };
-source * current_source = sources[0];
+source * sources[NUM_SOURCES];
+source * current_source = nullptr;
 
-//void connection_callback(bool state)
-//{
-//    if (verbose)
-//    {
-//        Serial.printf("Connect state %u\r\n", state);
-//    }
-//    a2dp_sink.set_output_active(state);
-//}
+#ifndef LEADER
+std::vector<uint8_t> rx_buffer;
+#endif // LEADER
 
 void rate_callback(uint16_t rate)
 {
@@ -66,6 +68,16 @@ void cmd_pause()
 
 void cmd_select_source(uint16_t param)
 {
+    if (param >= NUM_SOURCES)
+    {
+        return;
+    }
+    if (current_source)
+    {
+        current_source->deactivate();
+    }
+    current_source = sources[param];
+    current_source->activate();
 }
 
 void cmd_volume_down()
@@ -95,7 +107,6 @@ void cmd_toggle_verbose()
 
 void cmd_initialize()
 {
-    current_source = new local_source(DEVICE_NAME);
 }
 
 const char help_param0[] PROGMEM="param = 0";
@@ -162,11 +173,49 @@ void handleCommand()
     }
 }
 
+#ifndef LEADER
+void i2c_receive(uint16_t bytes_received)
+{
+    rx_buffer.clear();
+    while (Wire.available())
+    {
+        rx_buffer += Wire.read();
+    }
+}
+
+void i2c_request()
+{
+}
+
+#endif // LEADER
+
 void setup()
 {
     Serial.begin(115200);
     delay(1000);
     commandset = commands_main;
+    i2s.setPins(I2S_BCLK, I2S_LRC, I2S_DOUT);
+    if (!i2s.begin(I2S_MODE_STD, 44100, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH))
+    {
+         while (1)
+         {
+            Serial.println("Failed to initialize I2S!");
+            delay(1000);
+         }
+    }
+    sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
+#ifdef LEADER
+    sources[1] = new remote_source(I2C_ADDRESS_BASE);
+    sources[2] = new remote_source(I2C_ADDRESS_BASE + 1);
+    sources[3] = new remote_source(I2C_ADDRESS_BASE + 2);
+    Wire.begin();
+#endif // LEADER
+    current_source = sources[0];
+#ifndef LEADER
+    Wire.begin(I2C_ADDRESS);
+    Wire.onReceive(i2c_receive);
+    Wire.onRequest(i2c_request);
+#endif // LEADER
 }
 
 void loop()
