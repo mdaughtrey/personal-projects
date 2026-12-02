@@ -3,77 +3,110 @@
 #include "local_source.h"
 #include <string>
 
-       //
 local_source::local_source(BluetoothA2DPSink & sink, const char * device_name)
     :  a2dp_sink(sink)
 {
+    Serial.printf("Starting with %s\r\n", device_name);
     a2dp_sink.start(device_name, true);
+    Serial.printf("Started\r\n");
+}
+
+void local_source::vout(const char * fmt, ...)
+{
+    if (!verbose)
+    {
+        return;
+    }
+    char buffer[256];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buffer, 255, fmt, args);
+    va_end(args);
+    Serial.println(buffer);
 }
 
 void local_source::play()
 {
+    vout("play");
     a2dp_sink.play();
 }
 
 void local_source::pause()
 {
+    vout("pause");
     a2dp_sink.pause();
 }
 
 void local_source::stop()
 {
+    vout("stop");
     a2dp_sink.stop();
 }
 
 void local_source::next_track()
 {
+    vout("next_track");
     a2dp_sink.next();
 }
 
 void local_source::prev_track()
 {
+    vout("prev_track");
     a2dp_sink.previous();
 }
 
 void local_source::volume_up()
 {
+    vout("volume_up");
     a2dp_sink.volume_up();
 }
 
 void local_source::volume_down()
 {
+    vout("volume_down");
     a2dp_sink.volume_down();
 }
 
 void local_source::disconnect()
 {
-    a2dp_sink.set_output_active(false);
+    vout("disconnect");
+//    a2dp_sink.disconnect();
 }
 
 void local_source::connect()
 {
-    a2dp_sink.set_output_active(true);
+    vout("connect");
+//    a2dp_sink.connect();
 }
 
 void local_source::forget()
 {
-    a2dp_sink.set_output_active(false);
+    vout("forget");
+//    a2dp_sink.forget();
 }
 
 void local_source::activate()
 {
+    vout("activate");
+    a2dp_sink.set_output_active(true);
 }
 
 void local_source::deactivate()
 {
+    vout("deactivate");
+    a2dp_sink.set_output_active(false);
 }
 
 std::string local_source::get_name()
 {
+    vout("get_name");
     return std::string("");
 }
 
-std::string local_source::get_status()
+source::state_t local_source::get_state()
 {
-    return std::string("");
+    vout("get_state");
+    state_t state = { static_cast<audio_state_t>(a2dp_sink.get_audio_state()),
+       static_cast<connection_state_t>(a2dp_sink.get_connection_state())};
+    return state;
 }

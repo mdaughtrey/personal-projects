@@ -1,13 +1,14 @@
 #ifndef __REMOTESOURCE_H__
 #define __REMOTESOURCE_H__   
 
-#include "sources.h"
+#include "source.h"
 #include <string>
 
 class remote_source : public source {
 public:
     uint8_t i2c_address;
     remote_source(uint8_t i2c_address);
+    void vout(const char * fmt, ...);
     void play();
     void pause();
     void stop();
@@ -21,7 +22,7 @@ public:
     void activate();
     void deactivate();
     std::string get_name();
-    std::string get_status();
+    state_t get_state();
 };
 
 

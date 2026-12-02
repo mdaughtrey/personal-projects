@@ -3,13 +3,13 @@
 
 #include <ESP_I2S.h>
 #include <BluetoothA2DPSink.h>
-#include "sources.h"
-#include <string>
+#include "source.h"
 
 class local_source : public source {
 public:
     BluetoothA2DPSink & a2dp_sink;
     local_source(BluetoothA2DPSink & a2dp_sink, const char * device_name);
+    void vout(const char * fmt, ...);
     void play();
     void pause();
     void stop();
@@ -23,7 +23,7 @@ public:
     void activate();
     void deactivate();
     std::string get_name();
-    std::string get_status();
+    state_t get_state();
 };
 
 

@@ -6,7 +6,7 @@
 constexpr uint8_t NUM_SOURCES = 1;
 #else // LEADER
 #include <vector>
-constexpr uint8_t NUM_SOURCES = 4;
+constexpr uint8_t NUM_SOURCES = 1;
 #endif // LEADER
 // I2S pins for ESP32 D1 Mini
 constexpr uint8_t I2S_DOUT = 25;
@@ -103,10 +103,25 @@ void cmd_prev_track()
 void cmd_toggle_verbose()
 {
     verbose = !verbose;
+    for (auto ii = 0; ii < NUM_SOURCES; ii++)
+    {
+        sources[ii]->set_verbose(verbose);
+    }
 }
 
 void cmd_initialize()
 {
+}
+
+void cmd_get_states()
+{
+    for (auto ii = 0; ii < NUM_SOURCES; ii++)
+    {
+        source::state_t state = sources[ii]->get_state();
+        Serial.printf("Source %u: %s %s\r\n", ii,
+            sources[ii]->to_str(state.audio).c_str(),
+            sources[ii]->to_str(state.connection).c_str());
+    }
 }
 
 const char help_param0[] PROGMEM="param = 0";
@@ -116,6 +131,7 @@ const char help_list_sources[] PROGMEM="List sources";
 const char help_play[] PROGMEM="Play current source";
 const char help_pause[] PROGMEM="Pause current source";
 const char help_select[] PROGMEM="Select source (param)";
+const char help_states[] PROGMEM="Get connetion states";
 const char help_volume_down[] PROGMEM="Volume Down";
 const char help_volume_up[] PROGMEM="Volume Up";
 const char help_next_track[] PROGMEM="Next Track";
@@ -134,6 +150,7 @@ Command commands_main[] = {
 {'p',FSH(help_play), [](){ cmd_play(); }},
 {'P',FSH(help_pause), [](){ cmd_pause(); }},
 {'s',FSH(help_select), [](){ cmd_select_source(param); }},
+{'S',FSH(help_states), [](){ cmd_get_states(); }},
 {'v',FSH(help_toggle_verbose), [](){ cmd_toggle_verbose(); }},
 {'[',FSH(help_volume_down), [](){ cmd_volume_down(); }},
 {']',FSH(help_volume_up), [](){ cmd_volume_up(); }},
@@ -205,9 +222,9 @@ void setup()
     }
     sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
 #ifdef LEADER
-    sources[1] = new remote_source(I2C_ADDRESS_BASE);
-    sources[2] = new remote_source(I2C_ADDRESS_BASE + 1);
-    sources[3] = new remote_source(I2C_ADDRESS_BASE + 2);
+//    sources[1] = new remote_source(I2C_ADDRESS_BASE);
+//    sources[2] = new remote_source(I2C_ADDRESS_BASE + 1);
+//    sources[3] = new remote_source(I2C_ADDRESS_BASE + 2);
     Wire.begin();
 #endif // LEADER
     current_source = sources[0];
