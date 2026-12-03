@@ -3,7 +3,7 @@
 #include <remote_source.h>
 
 #ifdef LEADER
-constexpr uint8_t NUM_SOURCES = 1;
+constexpr uint8_t NUM_SOURCES = 2;
 #else // LEADER
 #include <vector>
 constexpr uint8_t NUM_SOURCES = 1;
@@ -35,10 +35,26 @@ source * current_source = nullptr;
 #ifndef LEADER
 std::vector<uint8_t> rx_buffer;
 #endif // LEADER
+       
+void vout(const char * fmt, ...)
+{
+    if (!verbose)
+    {
+        return;
+    }
+    char buffer[256];
+    std::string format = "main: ";
+    format += fmt;
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buffer, 255, format.c_str(), args);
+    va_end(args);
+    Serial.print(buffer);
+}
 
 void rate_callback(uint16_t rate)
 {
-    Serial.printf("Sample Rate %u\r\n", rate);
+    vout("Sample Rate %u\r\n", rate);
 }
 
 void cmd_help();
@@ -54,6 +70,10 @@ void cmd_forget(uint16_t param)
 
 void cmd_list_sources()
 {
+    for (auto ii = 0; ii < NUM_SOURCES; ii++)
+    {
+        Serial.printf("Source %u: %s\r\n", ii, sources[ii]->get_name().c_str());
+    }
 }
 
 void cmd_play()
@@ -193,15 +213,17 @@ void handleCommand()
 #ifndef LEADER
 void i2c_receive(uint16_t bytes_received)
 {
+    Serial.println("i2c_receive");
     rx_buffer.clear();
     while (Wire.available())
     {
-        rx_buffer += Wire.read();
+        rx_buffer.push_back(static_cast<uint8_t>(Wire.read()));
     }
 }
 
 void i2c_request()
 {
+    Serial.println("i2c_request");
 }
 
 #endif // LEADER
@@ -209,7 +231,7 @@ void i2c_request()
 void setup()
 {
     Serial.begin(115200);
-    delay(1000);
+    delay(3000);
     commandset = commands_main;
     i2s.setPins(I2S_BCLK, I2S_LRC, I2S_DOUT);
     if (!i2s.begin(I2S_MODE_STD, 44100, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH))
@@ -222,7 +244,7 @@ void setup()
     }
     sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
 #ifdef LEADER
-//    sources[1] = new remote_source(I2C_ADDRESS_BASE);
+    sources[1] = new remote_source(I2C_ADDRESS_BASE);
 //    sources[2] = new remote_source(I2C_ADDRESS_BASE + 1);
 //    sources[3] = new remote_source(I2C_ADDRESS_BASE + 2);
     Wire.begin();

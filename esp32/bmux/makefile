@@ -1,7 +1,7 @@
 PROJ=bmux
 PROJDIR=${PWD}
 PORT_LEADER=/dev/cu.usbserial-0254F464
-PORT_FOLLOWER0=/dev/cu.usbserial-0254F464
+PORT_FOLLOWER0=/dev/cu.usbserial-5B340386671
 PORT_FOLLOWER1=/dev/cu.usbserial-0254F464
 PORT_FOLLOWER2=/dev/cu.usbserial-0254F464
 PLATFORM="esp32:esp32:esp32doit-devkit-v1"
@@ -17,7 +17,7 @@ FOLLOWER2_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux3\" -DI2C
 LIBS=/Users/mattd/Library/Arduino15/packages/esp32/hardware/esp32/3.3.12/libraries /Users/mattd/Documents/Arduino/libraries 
 
 l: lb lu ls
-f0: fb fu0 fs0
+f0: fb0 fu0 fs0
 f1: fb fu1 fs1
 f2: fb fu2 fs2
 	
@@ -25,14 +25,23 @@ f2: fb fu2 fs2
 lb:
 	cd leader && ${ACLI} compile ${LEADER_PROPERTY} leader.ino -b ${PLATFORM} --output-dir .
 
+fb0:
+	cd leader && ${ACLI} compile --clean ${FOLLOWER0_PROPERTY} leader.ino -b ${PLATFORM} --output-dir .
+
 lbc:
 	cd leader && ${ACLI} compile --clean ${LEADER_PROPERTY} leader.ino -b ${PLATFORM} --output-dir .
 
 lu:
 	cd leader && ${ACLI} upload -i leader.ino.bin -b ${PLATFORM} -p ${PORT_LEADER}
 
+fu0:
+	cd leader && ${ACLI} upload -i leader.ino.bin -b ${PLATFORM} -p ${PORT_FOLLOWER0} --upload-property "upload.speed=115200"
+
 ls:
 	screen -L ${PORT_LEADER} 115200
+
+fs0:
+	screen -L ${PORT_FOLLOWER0} 115200
 
 
 ctags:

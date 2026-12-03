@@ -18,9 +18,11 @@ void local_source::vout(const char * fmt, ...)
         return;
     }
     char buffer[256];
+    std::string format = "local_source: ";
+    format += fmt;
     va_list args;
     va_start(args, fmt);
-    vsnprintf(buffer, 255, fmt, args);
+    vsnprintf(buffer, 255, format.c_str(), args);
     va_end(args);
     Serial.println(buffer);
 }
@@ -70,7 +72,7 @@ void local_source::volume_down()
 void local_source::disconnect()
 {
     vout("disconnect");
-//    a2dp_sink.disconnect();
+    a2dp_sink.disconnect();
 }
 
 void local_source::connect()
@@ -100,7 +102,7 @@ void local_source::deactivate()
 std::string local_source::get_name()
 {
     vout("get_name");
-    return std::string("");
+    return std::string("local_source not set");
 }
 
 source::state_t local_source::get_state()

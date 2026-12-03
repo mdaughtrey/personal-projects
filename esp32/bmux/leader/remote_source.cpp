@@ -13,9 +13,11 @@ void remote_source::vout(const char * fmt, ...)
         return;
     }
     char buffer[256];
+    std::string format = "remote_source ";
+    format += fmt;
     va_list args;
     va_start(args, fmt);
-    vsnprintf(buffer, 255, fmt, args);
+    vsnprintf(buffer, 255, format.c_str(), args);
     va_end(args);
     Serial.print(buffer);
 }
@@ -87,7 +89,7 @@ void remote_source::deactivate()
 std::string remote_source::get_name()
 {
     vout("get_name");
-    return std::string("");
+    return std::string("not set");
 }
 
 source::state_t remote_source::get_state()
