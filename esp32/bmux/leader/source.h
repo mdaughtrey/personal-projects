@@ -45,9 +45,11 @@ public:
         connection_state_t connection;
     } state_t;
 
+    state_t state;
     bool verbose;
     std::vector<std::string> audio_text = { "Suspended", "Started", "Stopped", "Remote Suspend" };
     std::vector<std::string> connection_text = { "Disonnected", "Connecting", "Connected", "Disconnecting" };
+    std::string peer_name;
 
     void set_verbose(bool v) { verbose = v; }
 

@@ -23,6 +23,7 @@ public:
     void deactivate();
     std::string get_name();
     state_t get_state();
+    void handle_command(remote_command_t);
 };
 
 

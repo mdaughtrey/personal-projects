@@ -7,6 +7,7 @@ PORT_FOLLOWER2=/dev/cu.usbserial-0254F464
 PLATFORM="esp32:esp32:esp32doit-devkit-v1"
 IMAGE=${PROJ}.ino.bin
 ACLI=arduino-cli
+SPEED=230400
 
 LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\" -DI2C_ADDRESS_BASE=0x50"
 FOLLOWER0_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux1\" -DI2C_ADDRESS=0x50"
@@ -32,10 +33,10 @@ lbc:
 	cd leader && ${ACLI} compile --clean ${LEADER_PROPERTY} leader.ino -b ${PLATFORM} --output-dir .
 
 lu:
-	cd leader && ${ACLI} upload -i leader.ino.bin -b ${PLATFORM} -p ${PORT_LEADER}
+	cd leader && ${ACLI} upload -i leader.ino.bin -b ${PLATFORM} -p ${PORT_LEADER} --upload-property upload.speed=${SPEED}
 
 fu0:
-	cd leader && ${ACLI} upload -i leader.ino.bin -b ${PLATFORM} -p ${PORT_FOLLOWER0} --upload-property "upload.speed=115200"
+	cd leader && ${ACLI} upload -i leader.ino.bin -b ${PLATFORM} -p ${PORT_FOLLOWER0} --upload-property upload.speed=${SPEED}
 
 ls:
 	screen -L ${PORT_LEADER} 115200

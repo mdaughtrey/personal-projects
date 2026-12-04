@@ -3,12 +3,16 @@
 #include "local_source.h"
 #include <string>
 
+
+//local_source * local_source::instance = nullptr;
 local_source::local_source(BluetoothA2DPSink & sink, const char * device_name)
     :  a2dp_sink(sink)
 {
     Serial.printf("Starting with %s\r\n", device_name);
     a2dp_sink.start(device_name, true);
+    a2dp_sink.set_peer_name_callback(&local_source::on_peer_name);
     Serial.printf("Started\r\n");
+    local_source::instance = this;
 }
 
 void local_source::vout(const char * fmt, ...)
@@ -25,6 +29,12 @@ void local_source::vout(const char * fmt, ...)
     vsnprintf(buffer, 255, format.c_str(), args);
     va_end(args);
     Serial.println(buffer);
+}
+
+void local_source::set_peer_name(const char * name)
+{
+    peer_name = name;
+    vout("set_peer_name %s\r\n", peer_name.c_str());
 }
 
 void local_source::play()
@@ -102,7 +112,7 @@ void local_source::deactivate()
 std::string local_source::get_name()
 {
     vout("get_name");
-    return std::string("local_source not set");
+    return peer_name;
 }
 
 source::state_t local_source::get_state()

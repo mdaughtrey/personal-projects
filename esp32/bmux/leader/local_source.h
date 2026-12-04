@@ -7,7 +7,14 @@
 
 class local_source : public source {
 public:
+    inline static local_source * instance = nullptr;
     BluetoothA2DPSink & a2dp_sink;
+
+    static void on_peer_name(char * name)
+    {
+        instance->set_peer_name(name);
+    }
+
     local_source(BluetoothA2DPSink & a2dp_sink, const char * device_name);
     void vout(const char * fmt, ...);
     void play();
@@ -22,6 +29,7 @@ public:
     void forget();
     void activate();
     void deactivate();
+    void set_peer_name(const char * name);
     std::string get_name();
     state_t get_state();
 };
