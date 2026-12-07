@@ -13,6 +13,7 @@ local_source::local_source(BluetoothA2DPSink & sink, const char * device_name)
     a2dp_sink.set_peer_name_callback(&local_source::on_peer_name);
     Serial.printf("Started\r\n");
     local_source::instance = this;
+    peer_name = "local source, unset";
 }
 
 void local_source::vout(const char * fmt, ...)
@@ -109,9 +110,9 @@ void local_source::deactivate()
     a2dp_sink.set_output_active(false);
 }
 
-std::string local_source::get_name()
+const std::string & local_source::get_name()
 {
-    vout("get_name");
+    vout("get_name, peer name is [%s]\r\n", peer_name.c_str());
     return peer_name;
 }
 

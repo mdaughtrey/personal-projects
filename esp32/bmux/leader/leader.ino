@@ -13,7 +13,6 @@ constexpr uint8_t I2S_DOUT = 25;
 constexpr uint8_t I2S_BCLK = 26;
 constexpr uint8_t I2S_LRC = 32;
 
-
 typedef struct
 {
     char key;
@@ -31,10 +30,7 @@ uint8_t selected_source = 0;
 bool verbose = false;
 source * sources[NUM_SOURCES];
 source * current_source = nullptr;
-
-#ifndef LEADER
 std::vector<uint8_t> rx_buffer;
-#endif // LEADER
        
 void vout(const char * fmt, ...)
 {
@@ -72,7 +68,7 @@ void cmd_list_sources()
 {
     for (auto ii = 0; ii < NUM_SOURCES; ii++)
     {
-        Serial.printf("Source %u: %s\r\n", ii, sources[ii]->get_name().c_str());
+        Serial.printf("Source %u: [%s]\r\n", ii, sources[ii]->get_name().c_str());
     }
 }
 
@@ -127,6 +123,7 @@ void cmd_toggle_verbose()
     {
         sources[ii]->set_verbose(verbose);
     }
+    Serial.printf("Verbose %d\r\n", verbose);
 }
 
 void cmd_initialize()
@@ -137,6 +134,7 @@ void cmd_get_states()
 {
     for (auto ii = 0; ii < NUM_SOURCES; ii++)
     {
+        vout("Requesting state from %d\r\n", ii);
         source::state_t state = sources[ii]->get_state();
         Serial.printf("Source %u: %s %s\r\n", ii,
             sources[ii]->to_str(state.audio).c_str(),
@@ -151,7 +149,7 @@ const char help_list_sources[] PROGMEM="List sources";
 const char help_play[] PROGMEM="Play current source";
 const char help_pause[] PROGMEM="Pause current source";
 const char help_select[] PROGMEM="Select source (param)";
-const char help_states[] PROGMEM="Get connetion states";
+const char help_states[] PROGMEM="Get connection states";
 const char help_volume_down[] PROGMEM="Volume Down";
 const char help_volume_up[] PROGMEM="Volume Up";
 const char help_next_track[] PROGMEM="Next Track";
@@ -213,17 +211,54 @@ void handleCommand()
 #ifndef LEADER
 void i2c_receive(uint16_t bytes_received)
 {
-    Serial.println("i2c_receive");
-    rx_buffer.clear();
+    Serial.printf("i2c_receive %d bytes\r\n", bytes_received);
     while (Wire.available())
     {
         rx_buffer.push_back(static_cast<uint8_t>(Wire.read()));
+    }
+    for (auto iter = rx_buffer.begin(); iter != rx_buffer.end(); iter++)
+    {
+        Serial.printf("%02x ", *iter);
     }
 }
 
 void i2c_request()
 {
     Serial.println("i2c_request");
+    if (rx_buffer[0] <= source::GET_STATE);
+    {
+       Serial.printf("%s\r\n", current_source->command_text(rx_buffer[0]).c_str());
+    }
+    std::string name;
+    source::state_t state;
+    switch (rx_buffer[0])
+    {
+        case source::PLAY: current_source->play(); break;
+        case source::PAUSE: current_source->pause(); break;
+        case source::STOP: current_source->stop(); break;
+        case source::NEXT_TRACK: current_source->next_track(); break;
+        case source::PREV_TRACK: current_source->prev_track(); break;
+        case source::VOLUME_UP: current_source->volume_up(); break;
+        case source::VOLUME_DOWN: current_source->volume_down(); break;
+        case source::DISCONNECT: current_source->disconnect(); break;
+        case source::CONNECT: current_source->connect(); break;
+        case source::FORGET: current_source->forget(); break;
+        case source::ACTIVATE: current_source->activate(); break;
+        case source::DEACTIVATE: current_source->deactivate(); break;
+        case source::GET_NAME: 
+            name = current_source->get_name();
+            Wire.write(reinterpret_cast<const uint8_t *>(name.c_str()), name.length());
+            break;
+        case source::GET_STATE:
+            state = current_source->get_state();
+            Wire.write(reinterpret_cast<const uint8_t *>(&state), sizeof(state));
+            break;
+        default:
+            Serial.printf("Unknown command byte %02\r\n", rx_buffer[0]);
+            break;
+    }
+
+    rx_buffer.clear();
 }
 
 #endif // LEADER
@@ -244,16 +279,18 @@ void setup()
     }
     sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
 #ifdef LEADER
-    sources[1] = new remote_source(I2C_ADDRESS_BASE);
+    sources[1] = new remote_source(0x50);
 //    sources[2] = new remote_source(I2C_ADDRESS_BASE + 1);
 //    sources[3] = new remote_source(I2C_ADDRESS_BASE + 2);
     Wire.begin();
-#endif // LEADER
-    current_source = sources[0];
-#ifndef LEADER
+#else // LEADER
     Wire.begin(I2C_ADDRESS);
     Wire.onReceive(i2c_receive);
     Wire.onRequest(i2c_request);
+#endif // LEADER
+    current_source = sources[0];
+#ifndef LEADER
+    rx_buffer.clear();
 #endif // LEADER
 }
 

@@ -49,13 +49,20 @@ public:
     bool verbose;
     std::vector<std::string> audio_text = { "Suspended", "Started", "Stopped", "Remote Suspend" };
     std::vector<std::string> connection_text = { "Disonnected", "Connecting", "Connected", "Disconnecting" };
+    std::vector<std::string> _command_text = {
+        "Play", "Pause", "Stop", "Next Track", "Prev Track", "Volume_Up", "Volume_Down", "Disconnect",
+        "Connect", "Forget", "Activate", "Deactivate", "Get Name", "Get State" };
+
+
+
     std::string peer_name;
 
     void set_verbose(bool v) { verbose = v; }
 
-    source() : verbose(false) {}
+    source() : verbose(false), peer_name("unset") {}
     std::string to_str(audio_state_t state) { return audio_text[state]; }
     std::string to_str(connection_state_t state) { return connection_text[state]; }
+    std::string & command_text(uint8_t command) { return _command_text[command]; }
     virtual void vout(const char * fmt, ...) = 0;
     virtual void play() = 0;
     virtual void pause() = 0;
@@ -69,7 +76,7 @@ public:
     virtual void forget() = 0;
     virtual void activate() = 0;
     virtual void deactivate() = 0;
-    virtual std::string get_name() = 0;
+    virtual const std::string & get_name() = 0;
     virtual state_t get_state() = 0;
 };
 

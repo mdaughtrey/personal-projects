@@ -4,6 +4,7 @@
 
 remote_source::remote_source(uint8_t address) : i2c_address(address)
 {
+    peer_name = "remote source, unset";
 }
 
 void remote_source::vout(const char * fmt, ...)
@@ -118,18 +119,24 @@ void remote_source::deactivate()
     Wire.endTransmission();
 }
 
-std::string remote_source::get_name()
+const std::string & remote_source::get_name()
 {
-    vout("get_name");
+    vout("get_name: remote address %02x\r\n", i2c_address);
     Wire.beginTransmission(i2c_address);
-    Wire.write(DEACTIVATE);
+    Wire.write(GET_NAME);
     Wire.endTransmission();
     Wire.requestFrom(i2c_address, 20);
     peer_name.clear();
     while (Wire.available())
     {
-        peer_name += static_cast<char>(Wire.read());
+        char ch = Wire.read();
+        if (!ch)
+        {
+            break;
+        }
+        peer_name += ch;
     }
+    vout("Returning peer name %s\r\n", peer_name.c_str());
     return peer_name;
 }
 
@@ -145,6 +152,8 @@ source::state_t remote_source::get_state()
     {
         rx.push_back(static_cast<uint8_t>(Wire.read()));
     }
+    vout("get_state: got %d bytes\r\n", rx.size());
+    vout("get_state: state %02x %02x\r\n", rx[0], rx[1]);
     memcpy(&state, rx.data(), sizeof(state_t));
     return state;
 }

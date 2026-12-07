@@ -21,7 +21,7 @@ public:
     void forget();
     void activate();
     void deactivate();
-    std::string get_name();
+    const std::string & get_name();
     state_t get_state();
     void handle_command(remote_command_t);
 };
