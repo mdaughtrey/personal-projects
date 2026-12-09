@@ -30,7 +30,7 @@ public:
     void activate();
     void deactivate();
     void set_peer_name(const char * name);
-    const std::string & get_name();
+    const std::string & get_peer_name();
     state_t get_state();
 };
 

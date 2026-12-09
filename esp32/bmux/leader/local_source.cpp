@@ -34,7 +34,9 @@ void local_source::vout(const char * fmt, ...)
 
 void local_source::set_peer_name(const char * name)
 {
-    peer_name = name;
+    peer_name.clear();
+    int len = strnlen(name, 20);
+    peer_name.assign(name, len == 20 ? 20 : len);
     vout("set_peer_name %s\r\n", peer_name.c_str());
 }
 
@@ -110,9 +112,9 @@ void local_source::deactivate()
     a2dp_sink.set_output_active(false);
 }
 
-const std::string & local_source::get_name()
+const std::string & local_source::get_peer_name()
 {
-    vout("get_name, peer name is [%s]\r\n", peer_name.c_str());
+    vout("get_peer_name, peer name is [%s]\r\n", peer_name.c_str());
     return peer_name;
 }
 
@@ -121,5 +123,6 @@ source::state_t local_source::get_state()
     vout("get_state");
     state_t state = { static_cast<audio_state_t>(a2dp_sink.get_audio_state()),
        static_cast<connection_state_t>(a2dp_sink.get_connection_state())};
+    vout("get_state: audio_state_t %02x connection_state_t %02x\r\n", state.audio, state.connection);
     return state;
 }

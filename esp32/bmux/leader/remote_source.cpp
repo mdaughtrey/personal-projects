@@ -119,21 +119,19 @@ void remote_source::deactivate()
     Wire.endTransmission();
 }
 
-const std::string & remote_source::get_name()
+const std::string & remote_source::get_peer_name()
 {
     vout("get_name: remote address %02x\r\n", i2c_address);
     Wire.beginTransmission(i2c_address);
     Wire.write(GET_NAME);
     Wire.endTransmission();
+    delay(50);
     Wire.requestFrom(i2c_address, 20);
     peer_name.clear();
     while (Wire.available())
     {
         char ch = Wire.read();
-        if (!ch)
-        {
-            break;
-        }
+        vout("Read char %02x\r\n", ch);
         peer_name += ch;
     }
     vout("Returning peer name %s\r\n", peer_name.c_str());
@@ -146,6 +144,7 @@ source::state_t remote_source::get_state()
     Wire.beginTransmission(i2c_address);
     Wire.write(GET_STATE);
     Wire.endTransmission();
+    delay(50);
     Wire.requestFrom(i2c_address, sizeof(state_t));
     std::vector<uint8_t> rx;
     while (Wire.available())
@@ -153,7 +152,7 @@ source::state_t remote_source::get_state()
         rx.push_back(static_cast<uint8_t>(Wire.read()));
     }
     vout("get_state: got %d bytes\r\n", rx.size());
-    vout("get_state: state %02x %02x\r\n", rx[0], rx[1]);
     memcpy(&state, rx.data(), sizeof(state_t));
+    vout("get_state: audio_state_t %02x connection_state_t %02x\r\n", state.audio, state.connection);
     return state;
 }

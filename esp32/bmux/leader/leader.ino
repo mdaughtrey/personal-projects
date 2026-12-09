@@ -1,3 +1,4 @@
+#include <esp_task_wdt.h>
 #include <Wire.h>
 #include <local_source.h>
 #include <remote_source.h>
@@ -9,6 +10,7 @@ constexpr uint8_t NUM_SOURCES = 2;
 constexpr uint8_t NUM_SOURCES = 1;
 #endif // LEADER
 // I2S pins for ESP32 D1 Mini
+constexpr uint8_t WDT_TIMEOUT = 2000;
 constexpr uint8_t I2S_DOUT = 25;
 constexpr uint8_t I2S_BCLK = 26;
 constexpr uint8_t I2S_LRC = 32;
@@ -27,7 +29,7 @@ BluetoothA2DPSink a2dp_sink(i2s);
 Command * commandset;
 int16_t param;
 uint8_t selected_source = 0;
-bool verbose = false;
+bool verbose = true;
 source * sources[NUM_SOURCES];
 source * current_source = nullptr;
 std::vector<uint8_t> rx_buffer;
@@ -68,7 +70,7 @@ void cmd_list_sources()
 {
     for (auto ii = 0; ii < NUM_SOURCES; ii++)
     {
-        Serial.printf("Source %u: [%s]\r\n", ii, sources[ii]->get_name().c_str());
+        Serial.printf("Source %u: [%s]\r\n", ii, sources[ii]->get_peer_name().c_str());
     }
 }
 
@@ -119,6 +121,11 @@ void cmd_prev_track()
 void cmd_toggle_verbose()
 {
     verbose = !verbose;
+    set_verbose(verbose);
+}
+
+void set_verbose(bool verbose)
+{
     for (auto ii = 0; ii < NUM_SOURCES; ii++)
     {
         sources[ii]->set_verbose(verbose);
@@ -136,18 +143,30 @@ void cmd_get_states()
     {
         vout("Requesting state from %d\r\n", ii);
         source::state_t state = sources[ii]->get_state();
+        vout("get_state: audio_state_t %02x connection_state_t %02x\r\n", state.audio, state.connection);
         Serial.printf("Source %u: %s %s\r\n", ii,
             sources[ii]->to_str(state.audio).c_str(),
             sources[ii]->to_str(state.connection).c_str());
     }
 }
 
+void cmd_flush_i2c()
+{
+    while (Wire.available())
+    {
+        char ch(Wire.read());
+        vout("Flush %c\r\n", ch);
+    }
+}
+
 const char help_param0[] PROGMEM="param = 0";
 const char help_disconnect[] PROGMEM="Disconnect (param)";
 const char help_forget[] PROGMEM="Forget (param)";
+const char help_flush[] PROGMEM="Flush I2C";
 const char help_list_sources[] PROGMEM="List sources";
 const char help_play[] PROGMEM="Play current source";
 const char help_pause[] PROGMEM="Pause current source";
+const char help_reset[] PROGMEM="Watchdog Reset";
 const char help_select[] PROGMEM="Select source (param)";
 const char help_states[] PROGMEM="Get connection states";
 const char help_volume_down[] PROGMEM="Volume Down";
@@ -163,10 +182,12 @@ Command commands_main[] = {
 {'c',FSH(help_param0), [](){param = 0;}},
 {'d',FSH(help_disconnect), [](){ cmd_disconnect(param); }},
 {'f',FSH(help_forget), [](){ cmd_forget(param); }},
+{'F',FSH(help_flush), [](){ cmd_flush_i2c(); }},
 {'i',FSH(help_init), [](){ cmd_initialize(); }},
 {'l',FSH(help_list_sources), [](){ cmd_list_sources(); }},
 {'p',FSH(help_play), [](){ cmd_play(); }},
 {'P',FSH(help_pause), [](){ cmd_pause(); }},
+{'R',FSH(help_reset), [](){ while(true); }},
 {'s',FSH(help_select), [](){ cmd_select_source(param); }},
 {'S',FSH(help_states), [](){ cmd_get_states(); }},
 {'v',FSH(help_toggle_verbose), [](){ cmd_toggle_verbose(); }},
@@ -225,11 +246,13 @@ void i2c_receive(uint16_t bytes_received)
 void i2c_request()
 {
     Serial.println("i2c_request");
-    if (rx_buffer[0] <= source::GET_STATE);
+    if (rx_buffer[0] <= source::GET_STATE)
     {
        Serial.printf("%s\r\n", current_source->command_text(rx_buffer[0]).c_str());
     }
+    std::string blanks;
     std::string name;
+
     source::state_t state;
     switch (rx_buffer[0])
     {
@@ -246,9 +269,22 @@ void i2c_request()
         case source::ACTIVATE: current_source->activate(); break;
         case source::DEACTIVATE: current_source->deactivate(); break;
         case source::GET_NAME: 
-            name = current_source->get_name();
-            Wire.write(reinterpret_cast<const uint8_t *>(name.c_str()), name.length());
-            break;
+				{
+						name = current_source->get_peer_name();
+						uint8_t response[20];
+						int name_len = name.length();
+						memcpy(response, name.c_str(), name_len);
+						memset(response + name_len, ' ', 20 - name_len);
+						Wire.write(response, 20);
+						break;
+				}
+//            name = current_source->get_peer_name();
+//            vout("i2c_request: GETNAME name %s, length %d\r\n", name.c_str(), name.length());
+//            Wire.write(reinterpret_cast<const uint8_t *>(name.c_str()), name.length()); // send the NULL also
+//            blanks.assign(20 - name.length(), ' ');
+//            vout("Blanks length is %d\r\n", blanks.length());
+//            Wire.write(reinterpret_cast<const uint8_t *>(blanks.c_str()), blanks.length());
+//            break;
         case source::GET_STATE:
             state = current_source->get_state();
             Wire.write(reinterpret_cast<const uint8_t *>(&state), sizeof(state));
@@ -267,6 +303,16 @@ void setup()
 {
     Serial.begin(115200);
     delay(3000);
+#ifdef LEADER
+    sources[1] = new remote_source(0x50);
+//    sources[2] = new remote_source(I2C_ADDRESS_BASE + 1);
+//    sources[3] = new remote_source(I2C_ADDRESS_BASE + 2);
+    Wire.begin();
+#else // LEADER
+    Wire.begin(I2C_ADDRESS);
+    Wire.onReceive(i2c_receive);
+    Wire.onRequest(i2c_request);
+#endif // LEADER
     commandset = commands_main;
     i2s.setPins(I2S_BCLK, I2S_LRC, I2S_DOUT);
     if (!i2s.begin(I2S_MODE_STD, 44100, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH))
@@ -278,24 +324,28 @@ void setup()
          }
     }
     sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
-#ifdef LEADER
-    sources[1] = new remote_source(0x50);
-//    sources[2] = new remote_source(I2C_ADDRESS_BASE + 1);
-//    sources[3] = new remote_source(I2C_ADDRESS_BASE + 2);
-    Wire.begin();
-#else // LEADER
-    Wire.begin(I2C_ADDRESS);
-    Wire.onReceive(i2c_receive);
-    Wire.onRequest(i2c_request);
-#endif // LEADER
     current_source = sources[0];
+    set_verbose(true);
 #ifndef LEADER
     rx_buffer.clear();
 #endif // LEADER
+    esp_task_wdt_config_t wdt_config = {
+        .timeout_ms = WDT_TIMEOUT,
+        .idle_core_mask = (1 << portNUM_PROCESSORS) - 1,
+        .trigger_panic = true
+    };
+    esp_task_wdt_init(&wdt_config);
+    esp_task_wdt_add(NULL);
+    while (Wire.available())
+    {
+        Wire.read();
+    }
+
 }
 
 void loop()
 {
+    esp_task_wdt_reset();
     if (Serial.available())
     {
         handleCommand();

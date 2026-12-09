@@ -21,7 +21,7 @@ public:
     void forget();
     void activate();
     void deactivate();
-    const std::string & get_name();
+    const std::string & get_peer_name();
     state_t get_state();
     void handle_command(remote_command_t);
 };
