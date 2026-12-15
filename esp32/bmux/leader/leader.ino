@@ -238,6 +238,7 @@ void handleCommand()
 #ifdef NOWIRE
 static bool i2c_slave_receive_cb(i2c_slave_dev_handle_t i2c_slave, const i2c_slave_rx_done_event_data_t *evt_data, void *arg)
 {
+		vout("i2c_slave_recieve\r\n");
 //    i2c_slave_github_context_t *context = (i2c_slave_github_context_t *)arg;
 //    i2c_slave_event_t evt = I2C_SLAVE_EVT_RX;
 //    BaseType_t xTaskWoken = 0;
@@ -250,6 +251,7 @@ static bool i2c_slave_receive_cb(i2c_slave_dev_handle_t i2c_slave, const i2c_sla
 
 static bool i2c_slave_request_cb(i2c_slave_dev_handle_t i2c_slave, const i2c_slave_request_event_data_t *evt_data, void *arg)
 {
+		vout("i2c_slave_request\r\n");
 		return false;
 //    i2c_slave_github_context_t *context = (i2c_slave_github_context_t *)arg;
 //    i2c_slave_event_t evt = I2C_SLAVE_EVT_TX;
@@ -257,6 +259,40 @@ static bool i2c_slave_request_cb(i2c_slave_dev_handle_t i2c_slave, const i2c_sla
 //    xQueueSendFromISR(context->event_queue, &evt, &xTaskWoken);
 //    return xTaskWoken;
 }
+
+bool i2c_slave_recv_done_cb(i2c_slave_dev_handle_t i2c_slave, const i2c_slave_rx_done_event_data_t *evt_data, void *arg)
+{
+    vout("i2c_slave_recv_done_db\r\n");
+    return false;
+}
+
+void i2c_slave_init()
+{
+		i2c_slave_config_t slave_config = {
+				.i2c_port = I2C_NUM_0,
+				.sda_io_num = SDA_PIN,
+				.scl_io_num = SCL_PIN,
+				.clk_source = I2C_CLK_SRC_DEFAULT,
+				.send_buf_depth = 10,
+				.slave_addr = I2C_ADDRESS,
+				.addr_bit_len = I2C_ADDR_BIT_LEN_7,
+				.intr_priority = 0
+		};
+
+		i2c_slave_event_callbacks_t callbacks = {
+				.on_recv_done = i2c_slave_recv_done_cb,
+//				.on_receive = i2c_slave_receive_cb,
+//				.on_request = i2c_slave_request_cb,
+		};
+//		esp_err_t i2c_slave_register_event_callbacks(i2c_slave_dev_handle_t i2c_slave, const i2c_slave_event_callbacks_t *cbs, void *user_data);
+
+    ESP_ERROR_CHECK(i2c_new_slave_device(&slave_config, &slave_handle));
+		ESP_ERROR_CHECK(i2c_slave_register_event_callbacks(slave_handle, &callbacks, nullptr));
+
+    sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
+    current_source = sources[0];
+}
+
 
 #else // NOWIRE
 void i2c_receive(uint16_t bytes_received)
@@ -361,6 +397,7 @@ void i2c_master_init(void)
             bus_handle,
             &dev_cfg,
             &master_handle));
+    sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
     sources[1] = new remote_source(0x51, master_handle);
 
 //    i2c_device_config_t dev_cfg = {
@@ -374,30 +411,6 @@ void i2c_master_init(void)
 //            &slave_dev0));
 }
 
-void i2c_slave_init()
-{
-		i2c_slave_config_t slave_config = {
-				.i2c_port = I2C_NUM_0,
-				.sda_io_num = SDA_PIN,
-				.scl_io_num = SCL_PIN,
-				.clk_source = I2C_CLK_SRC_DEFAULT,
-				.send_buf_depth = 10,
-				.slave_addr = I2C_ADDRESS;
-				.addr_bit_len = I2C_ADDR_BIT_LEN_7,
-				.intr_priority = 0
-		};
-
-		i2c_slave_event_callbacks_t callbacks = {
-				.on_receive = i2c_slave_receive_cb,
-				.on_request = i2c_slave_request_cb,
-		}
-
-    i2c_new_slave_device(&slave_config, &slave_handle);
-		ESP_ERROR_CHECK(slave_handle, &callbacks, nullptr);
-    sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
-    current_source = sources[0];
-}
-
 #endif // NOWIRE
 #endif // LEADER
 
@@ -408,7 +421,7 @@ void setup()
 		vout("setup done \r\n");
 #ifdef LEADER
 #ifdef NOWIRE
-//  i2c_master_init();
+  i2c_master_init();
 //    sources[2] = new remote_source(I2C_ADDRESS_BASE + 1);
 //    sources[3] = new remote_source(I2C_ADDRESS_BASE + 2);
 #else // NOWIRE
@@ -454,11 +467,13 @@ void loop()
 {
     esp_task_wdt_reset();
 #ifndef LEADER
+#ifndef NOWIRE
 		if (i2c_task)
 		{
 				vout("i2c_task set\r\n");
 				i2c_process_request();
 		}
+#endif // NOWIRE
 #endif // LEADER
     if (Serial.available())
     {

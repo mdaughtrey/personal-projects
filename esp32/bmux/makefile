@@ -11,8 +11,8 @@ ACLI=arduino-cli
 SPEED=230400
 
 # LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\" -DNOWIRE"
-LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\" -DI2C_ADDRESS_BASE=0x50"
-FOLLOWER0_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux1\" -DI2C_ADDRESS=0x50"
+LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\" -DI2C_ADDRESS_BASE=0x50 -DNOWIRE"
+FOLLOWER0_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux1\" -DI2C_ADDRESS=0x50 -DNOWIRE"
 FOLLOWER1_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux2\" -DI2C_ADDRESS=0x51"
 FOLLOWER2_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux3\" -DI2C_ADDRESS=0x52"
 
