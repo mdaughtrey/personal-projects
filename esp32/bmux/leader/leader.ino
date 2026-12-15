@@ -1,5 +1,10 @@
 #include <esp_task_wdt.h>
+#ifdef NOWIRE
+#include "driver/i2c_master.h"
+#include "driver/i2c_slave.h"
+#else // NOWIRE
 #include <Wire.h>
+#endif // NOWIRE
 #include <local_source.h>
 #include <remote_source.h>
 
@@ -25,11 +30,21 @@ typedef struct
 
 I2SClass i2s;
 BluetoothA2DPSink a2dp_sink(i2s);
+#ifdef NOWIRE
+constexpr gpio_num_t SDA_PIN = GPIO_NUM_21;
+constexpr gpio_num_t SCL_PIN = GPIO_NUM_22;
+#define I2C_FREQ_HZ     400000
+
+i2c_master_bus_handle_t bus_handle;
+i2c_master_dev_handle_t master_handle;
+i2c_slave_dev_handle_t slave_handle;
+#endif // NOWIRE
 
 Command * commandset;
 int16_t param;
 uint8_t selected_source = 0;
 bool verbose = true;
+bool i2c_task = false;
 source * sources[NUM_SOURCES];
 source * current_source = nullptr;
 std::vector<uint8_t> rx_buffer;
@@ -150,19 +165,9 @@ void cmd_get_states()
     }
 }
 
-void cmd_flush_i2c()
-{
-    while (Wire.available())
-    {
-        char ch(Wire.read());
-        vout("Flush %c\r\n", ch);
-    }
-}
-
 const char help_param0[] PROGMEM="param = 0";
 const char help_disconnect[] PROGMEM="Disconnect (param)";
 const char help_forget[] PROGMEM="Forget (param)";
-const char help_flush[] PROGMEM="Flush I2C";
 const char help_list_sources[] PROGMEM="List sources";
 const char help_play[] PROGMEM="Play current source";
 const char help_pause[] PROGMEM="Pause current source";
@@ -182,12 +187,11 @@ Command commands_main[] = {
 {'c',FSH(help_param0), [](){param = 0;}},
 {'d',FSH(help_disconnect), [](){ cmd_disconnect(param); }},
 {'f',FSH(help_forget), [](){ cmd_forget(param); }},
-{'F',FSH(help_flush), [](){ cmd_flush_i2c(); }},
 {'i',FSH(help_init), [](){ cmd_initialize(); }},
 {'l',FSH(help_list_sources), [](){ cmd_list_sources(); }},
 {'p',FSH(help_play), [](){ cmd_play(); }},
 {'P',FSH(help_pause), [](){ cmd_pause(); }},
-{'R',FSH(help_reset), [](){ while(true); }},
+{'R',FSH(help_reset), [](){ vout("RESET\r\n"); while(true); }},
 {'s',FSH(help_select), [](){ cmd_select_source(param); }},
 {'S',FSH(help_states), [](){ cmd_get_states(); }},
 {'v',FSH(help_toggle_verbose), [](){ cmd_toggle_verbose(); }},
@@ -229,31 +233,56 @@ void handleCommand()
     }
 }
 
+
 #ifndef LEADER
+#ifdef NOWIRE
+static bool i2c_slave_receive_cb(i2c_slave_dev_handle_t i2c_slave, const i2c_slave_rx_done_event_data_t *evt_data, void *arg)
+{
+//    i2c_slave_github_context_t *context = (i2c_slave_github_context_t *)arg;
+//    i2c_slave_event_t evt = I2C_SLAVE_EVT_RX;
+//    BaseType_t xTaskWoken = 0;
+    // Command only contains one byte, so just save one bytes here.
+    //context->command_data = *evt_data->buffer;
+		return false;
+//    xQueueSendFromISR(context->event_queue, &evt, &xTaskWoken);
+//    return xTaskWoken;
+}
+
+static bool i2c_slave_request_cb(i2c_slave_dev_handle_t i2c_slave, const i2c_slave_request_event_data_t *evt_data, void *arg)
+{
+		return false;
+//    i2c_slave_github_context_t *context = (i2c_slave_github_context_t *)arg;
+//    i2c_slave_event_t evt = I2C_SLAVE_EVT_TX;
+//    BaseType_t xTaskWoken = 0;
+//    xQueueSendFromISR(context->event_queue, &evt, &xTaskWoken);
+//    return xTaskWoken;
+}
+
+#else // NOWIRE
 void i2c_receive(uint16_t bytes_received)
 {
-    Serial.printf("i2c_receive %d bytes\r\n", bytes_received);
+//		vout("i2c_receive\r\n");
     while (Wire.available())
     {
         rx_buffer.push_back(static_cast<uint8_t>(Wire.read()));
-    }
-    for (auto iter = rx_buffer.begin(); iter != rx_buffer.end(); iter++)
-    {
-        Serial.printf("%02x ", *iter);
     }
 }
 
 void i2c_request()
 {
-    Serial.println("i2c_request");
+		vout("i2c_request\r\n");
+		i2c_task = true;
+}
+
+void i2c_process_request()
+{
+		i2c_task = false;
+    vout("i2c_processrequest, got %d bytes\r\n", rx_buffer.size());
     if (rx_buffer[0] <= source::GET_STATE)
     {
-       Serial.printf("%s\r\n", current_source->command_text(rx_buffer[0]).c_str());
+       vout("%s\r\n", current_source->command_text(rx_buffer[0]).c_str());
     }
-    std::string blanks;
-    std::string name;
 
-    source::state_t state;
     switch (rx_buffer[0])
     {
         case source::PLAY: current_source->play(); break;
@@ -270,25 +299,27 @@ void i2c_request()
         case source::DEACTIVATE: current_source->deactivate(); break;
         case source::GET_NAME: 
 				{
-						name = current_source->get_peer_name();
-						uint8_t response[20];
+    				std::string name(current_source->get_peer_name());
+						vout("peer name is %s\r\n", name.c_str());
+            uint8_t response[20];
 						int name_len = name.length();
 						memcpy(response, name.c_str(), name_len);
 						memset(response + name_len, ' ', 20 - name_len);
-						Wire.write(response, 20);
+						vout("Response: ");
+						for (auto ii = 0; ii < 20; ii++)
+						{
+							vout("%02x ", response[ii]);
+						}
+  					int wrote = Wire.write(response, 20);
+            vout("\r\nWrote %d bytes\r\n", wrote);
 						break;
 				}
-//            name = current_source->get_peer_name();
-//            vout("i2c_request: GETNAME name %s, length %d\r\n", name.c_str(), name.length());
-//            Wire.write(reinterpret_cast<const uint8_t *>(name.c_str()), name.length()); // send the NULL also
-//            blanks.assign(20 - name.length(), ' ');
-//            vout("Blanks length is %d\r\n", blanks.length());
-//            Wire.write(reinterpret_cast<const uint8_t *>(blanks.c_str()), blanks.length());
-//            break;
         case source::GET_STATE:
-            state = current_source->get_state();
+				{
+    				source::state_t state(current_source->get_state());
             Wire.write(reinterpret_cast<const uint8_t *>(&state), sizeof(state));
             break;
+				}
         default:
             Serial.printf("Unknown command byte %02\r\n", rx_buffer[0]);
             break;
@@ -297,21 +328,104 @@ void i2c_request()
     rx_buffer.clear();
 }
 
+
+#endif // NOWIRE
+#else // LEADER
+#ifdef NOWIRE
+void i2c_master_init(void)
+{
+    i2c_master_bus_config_t bus_cfg = {
+        .i2c_port = I2C_NUM_0,
+//        .i2c_port = -1,
+        .sda_io_num = SDA_PIN,
+        .scl_io_num = SCL_PIN,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .intr_priority = 0,
+        .trans_queue_depth = 16,
+        .flags = { .enable_internal_pullup = false, .allow_pd = 0 }
+    };
+
+//    i2c_master_bus_config_t bus_cfg = {0};
+
+    ESP_ERROR_CHECK(
+        i2c_new_master_bus(&bus_cfg, &bus_handle));
+
+    i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = 0x50,
+        .scl_speed_hz = I2C_FREQ_HZ,
+    };
+    ESP_ERROR_CHECK(
+        i2c_master_bus_add_device(
+            bus_handle,
+            &dev_cfg,
+            &master_handle));
+    sources[1] = new remote_source(0x51, master_handle);
+
+//    i2c_device_config_t dev_cfg = {
+//        .device_address = SLAVE_ADDR,
+//        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+//        .scl_speed_hz = I2C_FREQ_HZ,
+//    };
+//    ESP_ERROR_CHECK( //        i2c_master_bus_add_device(
+//            bus_handle,
+//            &dev_cfg,
+//            &slave_dev0));
+}
+
+void i2c_slave_init()
+{
+		i2c_slave_config_t slave_config = {
+				.i2c_port = I2C_NUM_0,
+				.sda_io_num = SDA_PIN,
+				.scl_io_num = SCL_PIN,
+				.clk_source = I2C_CLK_SRC_DEFAULT,
+				.send_buf_depth = 10,
+				.slave_addr = I2C_ADDRESS;
+				.addr_bit_len = I2C_ADDR_BIT_LEN_7,
+				.intr_priority = 0
+		};
+
+		i2c_slave_event_callbacks_t callbacks = {
+				.on_receive = i2c_slave_receive_cb,
+				.on_request = i2c_slave_request_cb,
+		}
+
+    i2c_new_slave_device(&slave_config, &slave_handle);
+		ESP_ERROR_CHECK(slave_handle, &callbacks, nullptr);
+    sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
+    current_source = sources[0];
+}
+
+#endif // NOWIRE
 #endif // LEADER
 
 void setup()
 {
     Serial.begin(115200);
     delay(3000);
+		vout("setup done \r\n");
 #ifdef LEADER
-    sources[1] = new remote_source(0x50);
+#ifdef NOWIRE
+//  i2c_master_init();
 //    sources[2] = new remote_source(I2C_ADDRESS_BASE + 1);
 //    sources[3] = new remote_source(I2C_ADDRESS_BASE + 2);
+#else // NOWIRE
     Wire.begin();
+    sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
+    sources[1] = new remote_source(I2C_ADDRESS_BASE);
+#endif // NOWIRE
 #else // LEADER
+#ifdef NOWIRE
+  i2c_slave_init();
+#else // NOWIRE
     Wire.begin(I2C_ADDRESS);
     Wire.onReceive(i2c_receive);
     Wire.onRequest(i2c_request);
+    sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
+		current_source = sources[0];
+#endif // NOWIRE
 #endif // LEADER
     commandset = commands_main;
     i2s.setPins(I2S_BCLK, I2S_LRC, I2S_DOUT);
@@ -323,8 +437,6 @@ void setup()
             delay(1000);
          }
     }
-    sources[0] = new local_source(a2dp_sink, DEVICE_NAME);
-    current_source = sources[0];
     set_verbose(true);
 #ifndef LEADER
     rx_buffer.clear();
@@ -336,16 +448,18 @@ void setup()
     };
     esp_task_wdt_init(&wdt_config);
     esp_task_wdt_add(NULL);
-    while (Wire.available())
-    {
-        Wire.read();
-    }
-
 }
 
 void loop()
 {
     esp_task_wdt_reset();
+#ifndef LEADER
+		if (i2c_task)
+		{
+				vout("i2c_task set\r\n");
+				i2c_process_request();
+		}
+#endif // LEADER
     if (Serial.available())
     {
         handleCommand();

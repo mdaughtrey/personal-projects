@@ -114,7 +114,7 @@ void local_source::deactivate()
 
 const std::string & local_source::get_peer_name()
 {
-    vout("get_peer_name, peer name is [%s]\r\n", peer_name.c_str());
+//    vout("get_peer_name, peer name is [%s]\r\n", peer_name.c_str());
     return peer_name;
 }
 

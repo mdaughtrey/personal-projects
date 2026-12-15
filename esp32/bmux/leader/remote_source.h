@@ -7,7 +7,12 @@
 class remote_source : public source {
 public:
     uint8_t i2c_address;
+#ifdef NOWIRE
+    i2c_master_dev_handle_t master_handle;
+    remote_source(uint8_t i2c_address, i2c_master_dev_handle_t master_handle);
+#else // NOWIRE
     remote_source(uint8_t i2c_address);
+#endif // NOWIRE
     void vout(const char * fmt, ...);
     void play();
     void pause();

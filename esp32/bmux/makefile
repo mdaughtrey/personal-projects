@@ -10,13 +10,15 @@ ACLI=arduino-cli
 #SPEED=460800
 SPEED=230400
 
-LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\" "
+# LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\" -DNOWIRE"
+LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\" -DI2C_ADDRESS_BASE=0x50"
 FOLLOWER0_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux1\" -DI2C_ADDRESS=0x50"
 FOLLOWER1_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux2\" -DI2C_ADDRESS=0x51"
 FOLLOWER2_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux3\" -DI2C_ADDRESS=0x52"
 
 
-LIBS=/Users/mattd/Library/Arduino15/packages/esp32/hardware/esp32/3.3.12/libraries /Users/mattd/Documents/Arduino/libraries 
+# LIBS=/Users/mattd/Library/Arduino15/packages/esp32/hardware/esp32/3.3.12/libraries /Users/mattd/Documents/Arduino/libraries 
+LIBS=/Users/mattd/Library/Arduino15/packages/esp32 /Users/mattd/Documents/Arduino/libraries 
 
 l: lb lu ls
 f0: fb0 fu0 fs0
