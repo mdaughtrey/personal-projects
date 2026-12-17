@@ -5,10 +5,17 @@
 
 
 //local_source * local_source::instance = nullptr;
-local_source::local_source(BluetoothA2DPSink & sink, const char * device_name)
+local_source::local_source(BluetoothA2DPSink & sink,
+    const char * device_name,
+    bool output_to_i2s,
+    void (*stream_reader_cb)(const uint8_t *, uint32_t))
     :  a2dp_sink(sink)
 {
     Serial.printf("Starting with %s\r\n", device_name);
+    if (stream_reader_cb)
+    {
+        a2dp_sink.set_stream_reader(stream_reader_cb, output_to_i2s);
+    }
     a2dp_sink.start(device_name, true);
     a2dp_sink.set_peer_name_callback(&local_source::on_peer_name);
     Serial.printf("Started\r\n");
@@ -118,11 +125,13 @@ const std::string & local_source::get_peer_name()
     return peer_name;
 }
 
-source::state_t local_source::get_state()
+source::state_t & local_source::get_state()
 {
     vout("get_state");
-    state_t state = { static_cast<audio_state_t>(a2dp_sink.get_audio_state()),
-       static_cast<connection_state_t>(a2dp_sink.get_connection_state())};
+    state_t state = {
+        static_cast<uint8_t>(a2dp_sink.get_audio_state()),
+        static_cast<uint8_t>(a2dp_sink.get_connection_state())
+    };
     vout("get_state: audio_state_t %02x connection_state_t %02x\r\n", state.audio, state.connection);
     return state;
 }

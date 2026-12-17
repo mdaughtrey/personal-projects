@@ -6,6 +6,12 @@
 
 class source {
 public:
+    static constexpr uint8_t ESP_NOW_MESSAGE_COMMAND = 1;
+    static constexpr uint8_t ESP_NOW_MESSAGE_RESPONSE = 2;
+    static constexpr uint8_t ESP_NOW_MESSAGE_AUDIO = 3;
+    static constexpr size_t PEER_NAME_SIZE = 20;
+    static constexpr size_t ESP_NOW_AUDIO_PAYLOAD_SIZE = 200;
+
     typedef enum
     {
         PLAY = 0,
@@ -41,8 +47,8 @@ public:
 
     typedef struct __attribute__((packed))
     {
-        audio_state_t audio;
-        connection_state_t connection;
+        uint8_t audio;
+        uint8_t connection;
     } state_t;
 
     state_t state;
@@ -76,7 +82,24 @@ public:
     virtual void activate() = 0;
     virtual void deactivate() = 0;
     virtual const std::string & get_peer_name() = 0;
-    virtual state_t get_state() = 0;
+    virtual state_t & get_state() = 0;
 };
+
+typedef struct __attribute__((packed))
+{
+    uint8_t type;
+    uint8_t command;
+    uint16_t request_id;
+    source::state_t state;
+    char peer_name[source::PEER_NAME_SIZE];
+} espnow_message_t;
+
+typedef struct __attribute__((packed))
+{
+    uint8_t type;
+    uint16_t sequence;
+    uint8_t payload_size;
+    uint8_t payload[source::ESP_NOW_AUDIO_PAYLOAD_SIZE];
+} espnow_audio_packet_t;
 
 #endif // __SOURCES_H__

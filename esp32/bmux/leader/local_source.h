@@ -15,7 +15,10 @@ public:
         instance->set_peer_name(name);
     }
 
-    local_source(BluetoothA2DPSink & a2dp_sink, const char * device_name);
+    local_source(BluetoothA2DPSink & a2dp_sink,
+        const char * device_name,
+        bool output_to_i2s = true,
+        void (*stream_reader_cb)(const uint8_t *, uint32_t) = nullptr);
     void vout(const char * fmt, ...);
     void play();
     void pause();
@@ -31,7 +34,7 @@ public:
     void deactivate();
     void set_peer_name(const char * name);
     const std::string & get_peer_name();
-    state_t get_state();
+    state_t & get_state();
 };
 
 

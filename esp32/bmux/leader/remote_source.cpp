@@ -1,27 +1,34 @@
 #include <Arduino.h>
-#ifdef NOWIRE
-#include "driver/i2c_master.h"
-#else // NOWIRE
-#include <Wire.h>
-#endif // NOWIRE
+#include <esp_now.h>
+#include <cstring>
 #include "remote_source.h"
 
-#ifdef NOWIRE
-remote_source::remote_source(
-	uint8_t address,
-	i2c_master_dev_handle_t _master_handle
-) : i2c_address(address), master_handle(_master_handle)
+namespace {
+constexpr uint8_t BROADCAST_MAC[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+constexpr uint32_t RESPONSE_TIMEOUT_MS = 250;
+}
+
+remote_source * remote_source::instance = nullptr;
+volatile bool remote_source::response_ready = false;
+volatile uint16_t remote_source::response_request_id = 0;
+volatile uint8_t remote_source::response_command = 0;
+source::state_t remote_source::response_state = {0, 0};
+char remote_source::response_peer_name[source::PEER_NAME_SIZE] = {0};
+
+remote_source::remote_source()
+    : peer_mac{0}, peer_mac_known(false), request_id(1)
 {
     peer_name = "remote source, unset";
+    instance = this;
 }
-#else // NOWIRE
-remote_source::remote_source(
-	uint8_t address
-) : i2c_address(address)
+
+remote_source::remote_source(const std::array<uint8_t, 6> &peer)
+    : peer_mac(peer), peer_mac_known(true), request_id(1)
 {
     peer_name = "remote source, unset";
+    instance = this;
+    ensure_peer(peer_mac.data());
 }
-#endif // NOWIRe
 
 void remote_source::vout(const char * fmt, ...)
 {
@@ -29,217 +36,243 @@ void remote_source::vout(const char * fmt, ...)
     {
         return;
     }
+
     char buffer[256];
     std::string format = "remote_source ";
     format += fmt;
     va_list args;
     va_start(args, fmt);
-    vsnprintf(buffer, 255, format.c_str(), args);
+    vsnprintf(buffer, sizeof(buffer) - 1, format.c_str(), args);
     va_end(args);
     Serial.print(buffer);
 }
 
+void remote_source::set_peer_mac(const uint8_t *mac)
+{
+    memcpy(peer_mac.data(), mac, peer_mac.size());
+    peer_mac_known = true;
+    ensure_peer(peer_mac.data());
+}
+
+bool remote_source::ensure_peer(const uint8_t *mac)
+{
+    if (esp_now_is_peer_exist(mac))
+    {
+        return true;
+    }
+
+    esp_now_peer_info_t peer = {};
+    memcpy(peer.peer_addr, mac, sizeof(peer.peer_addr));
+    peer.channel = 0;
+    peer.encrypt = false;
+    esp_err_t add_status = esp_now_add_peer(&peer);
+    if (add_status != ESP_OK)
+    {
+        vout("esp_now_add_peer failed: %d\r\n", add_status);
+        return false;
+    }
+    return true;
+}
+
+bool remote_source::send_command(remote_command_t command, uint16_t request)
+{
+    const uint8_t *destination = peer_mac_known ? peer_mac.data() : BROADCAST_MAC;
+    if (!ensure_peer(destination))
+    {
+        return false;
+    }
+
+    espnow_message_t message = {};
+    message.type = ESP_NOW_MESSAGE_COMMAND;
+    message.command = static_cast<uint8_t>(command);
+    message.request_id = request;
+
+    esp_err_t send_status = esp_now_send(destination, reinterpret_cast<const uint8_t *>(&message), sizeof(message));
+    if (send_status != ESP_OK)
+    {
+        vout("esp_now_send failed: %d\r\n", send_status);
+        return false;
+    }
+    return true;
+}
+
+bool remote_source::wait_for_response(remote_command_t command, uint16_t request, uint32_t timeout_ms)
+{
+    const uint32_t deadline = millis() + timeout_ms;
+    while (millis() < deadline)
+    {
+        if (response_ready &&
+            response_request_id == request &&
+            response_command == static_cast<uint8_t>(command))
+        {
+            response_ready = false;
+            return true;
+        }
+        delay(1);
+    }
+
+    vout("response timeout command=%u request=%u\r\n", command, request);
+    return false;
+}
+
 void remote_source::play()
 {
-    vout("Play");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(PLAY);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("play\r\n");
+    send_command(PLAY, 0);
 }
 
 void remote_source::pause()
 {
-    vout("Pause");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(PAUSE);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("pause\r\n");
+    send_command(PAUSE, 0);
 }
 
 void remote_source::stop()
 {
-    vout("Stop");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(STOP);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("stop\r\n");
+    send_command(STOP, 0);
 }
 
 void remote_source::next_track()
 {
-    vout("next_track");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(NEXT_TRACK);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("next_track\r\n");
+    send_command(NEXT_TRACK, 0);
 }
 
 void remote_source::prev_track()
 {
-    vout("prev_track");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(PREV_TRACK);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("prev_track\r\n");
+    send_command(PREV_TRACK, 0);
 }
 
 void remote_source::volume_up()
 {
-    vout("volume_up");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(VOLUME_UP);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("volume_up\r\n");
+    send_command(VOLUME_UP, 0);
 }
 
 void remote_source::volume_down()
 {
-    vout("volume_down");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(VOLUME_DOWN);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("volume_down\r\n");
+    send_command(VOLUME_DOWN, 0);
 }
 
 void remote_source::disconnect()
 {
-    vout("disconnect");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(DISCONNECT);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("disconnect\r\n");
+    send_command(DISCONNECT, 0);
 }
 
 void remote_source::connect()
 {
-    vout("connect");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(CONNECT);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("connect\r\n");
+    send_command(CONNECT, 0);
 }
 
 void remote_source::forget()
 {
-    vout("forget");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(FORGET);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("forget\r\n");
+    send_command(FORGET, 0);
 }
 
 void remote_source::activate()
 {
-    vout("activate");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(ACTIVATE);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("activate\r\n");
+    send_command(ACTIVATE, 0);
 }
 
 void remote_source::deactivate()
 {
-    vout("deactivate");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(DEACTIVATE);
-    Wire.endTransmission();
-#endif // NOWIRE
+    vout("deactivate\r\n");
+    send_command(DEACTIVATE, 0);
 }
 
-#ifdef NOWIRE
 const std::string & remote_source::get_peer_name()
 {
-    vout("get_name: remote address %02x\r\n", i2c_address);
-    uint8_t command[] = {i2c_address, GET_NAME};
-    uint8_t response[21];
+    const uint16_t request = request_id++;
+    response_ready = false;
+    if (!send_command(GET_NAME, request))
+    {
+        return peer_name;
+    }
+    if (!wait_for_response(GET_NAME, request, RESPONSE_TIMEOUT_MS))
+    {
+        return peer_name;
+    }
 
-    i2c_master_transmit(master_handle, command, sizeof(command), 1000);
-
-//    ESP_ERROR_CHECK(
-//        i2c_master_transmit_receive(
-//            slave_dev,
-//            &command,
-//            1,
-//            response,
-//            sizeof(response),
-//            1000));
-//    peer_name = reinterpret_cast<char *>(response);
-//    vout("Returning peer name %s\r\n", peer_name.c_str());
+    peer_name.assign(response_peer_name, response_peer_name + PEER_NAME_SIZE);
     return peer_name;
 }
 
-#else // NOWIRE
-const std::string & remote_source::get_peer_name()
+source::state_t & remote_source::get_state()
 {
-    vout("get_name: remote address %02x\r\n", i2c_address);
-    Wire.beginTransmission(i2c_address);
-    Wire.write(GET_NAME);
-    Wire.endTransmission();
-    uint8_t received = Wire.requestFrom(i2c_address, 20);
-    vout("received %d bytes \r\n", received);
-    peer_name.clear();
-//    while (!Wire.available())
-//    {
-//        vout("wait\r\n");
-//        delay(10);
-//    }       
-    while (Wire.available())
+    const uint16_t request = request_id++;
+    response_ready = false;
+    if (!send_command(GET_STATE, request))
     {
-        vout("peer_name.length() %d\r\n", peer_name.length());
-        char ch = Wire.read();
-        vout("Read char %02x\r\n", ch);
-        peer_name += ch;
+        return state;
     }
-    vout("Returning peer name %s\r\n", peer_name.c_str());
-    return peer_name;
-}
-#endif // NOWIRE
+    if (!wait_for_response(GET_STATE, request, RESPONSE_TIMEOUT_MS))
+    {
+        return state;
+    }
 
-source::state_t remote_source::get_state()
-{
-    vout("get_state");
-#ifdef NOWIRE
-#else // NOWIRE
-    Wire.beginTransmission(i2c_address);
-    Wire.write(GET_STATE);
-    Wire.endTransmission();
-    delay(50);
-    uint8_t received = Wire.requestFrom(i2c_address, sizeof(state_t));
-    vout("received %d bytes \r\n", received);
-    std::vector<uint8_t> rx;
-    while (rx.size() < 20)
-    {
-        vout("size %d\r\n", rx.size());
-        rx.push_back(static_cast<uint8_t>(Wire.read()));
-    }
-    vout("get_state: got %d bytes\r\n", rx.size());
-    memcpy(&state, rx.data(), sizeof(state_t));
-    vout("get_state: audio_state_t %02x connection_state_t %02x\r\n", state.audio, state.connection);
-#endif // NOWIRE
+    state = response_state;
+    vout("get_state: audio=%u connection=%u\r\n", state.audio, state.connection);
     return state;
+}
+
+void remote_source::handle_espnow_receive(const uint8_t *src_mac, const uint8_t *data, size_t len)
+{
+    if (!instance || len != sizeof(espnow_message_t))
+    {
+        return;
+    }
+
+    espnow_message_t message = {};
+    memcpy(&message, data, sizeof(message));
+    if (message.type != source::ESP_NOW_MESSAGE_RESPONSE)
+    {
+        return;
+    }
+
+    if (instance->peer_mac_known &&
+        memcmp(src_mac, instance->peer_mac.data(), instance->peer_mac.size()) != 0)
+    {
+        return;
+    }
+
+    if (!instance->peer_mac_known)
+    {
+        instance->set_peer_mac(src_mac);
+    }
+
+    response_request_id = message.request_id;
+    response_command = message.command;
+    response_state = message.state;
+    memcpy(response_peer_name, message.peer_name, source::PEER_NAME_SIZE);
+    response_ready = true;
+}
+
+void remote_source::note_peer(const uint8_t *src_mac)
+{
+    if (!instance || !src_mac || instance->peer_mac_known)
+    {
+        return;
+    }
+
+    instance->set_peer_mac(src_mac);
+}
+
+bool remote_source::is_peer(const uint8_t *src_mac)
+{
+    if (!instance || !src_mac)
+    {
+        return false;
+    }
+    if (!instance->peer_mac_known)
+    {
+        return true;
+    }
+    return memcmp(src_mac, instance->peer_mac.data(), instance->peer_mac.size()) == 0;
 }

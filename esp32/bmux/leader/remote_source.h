@@ -2,17 +2,13 @@
 #define __REMOTESOURCE_H__   
 
 #include "source.h"
+#include <array>
 #include <string>
 
 class remote_source : public source {
 public:
-    uint8_t i2c_address;
-#ifdef NOWIRE
-    i2c_master_dev_handle_t master_handle;
-    remote_source(uint8_t i2c_address, i2c_master_dev_handle_t master_handle);
-#else // NOWIRE
-    remote_source(uint8_t i2c_address);
-#endif // NOWIRE
+    remote_source();
+    explicit remote_source(const std::array<uint8_t, 6> &peer_mac);
     void vout(const char * fmt, ...);
     void play();
     void pause();
@@ -27,8 +23,27 @@ public:
     void activate();
     void deactivate();
     const std::string & get_peer_name();
-    state_t get_state();
-    void handle_command(remote_command_t);
+    state_t & get_state();
+    static void handle_espnow_receive(const uint8_t *src_mac, const uint8_t *data, size_t len);
+    static void note_peer(const uint8_t *src_mac);
+    static bool is_peer(const uint8_t *src_mac);
+
+private:
+    std::array<uint8_t, 6> peer_mac;
+    bool peer_mac_known;
+    uint16_t request_id;
+
+    static remote_source * instance;
+    static volatile bool response_ready;
+    static volatile uint16_t response_request_id;
+    static volatile uint8_t response_command;
+    static state_t response_state;
+    static char response_peer_name[PEER_NAME_SIZE];
+
+    bool ensure_peer(const uint8_t *mac);
+    bool send_command(remote_command_t command, uint16_t request);
+    bool wait_for_response(remote_command_t command, uint16_t request, uint32_t timeout_ms);
+    void set_peer_mac(const uint8_t *mac);
 };
 
 

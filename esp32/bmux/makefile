@@ -1,20 +1,19 @@
 PROJ=bmux
 PROJDIR=${PWD}
-PORT_LEADER=/dev/cu.usbserial-0254F464
+PORT_LEADER=/dev/cu.usbserial-5B310105271
 PORT_FOLLOWER0=/dev/cu.usbserial-5B340386671
 PORT_FOLLOWER1=/dev/cu.usbserial-0254F464
 PORT_FOLLOWER2=/dev/cu.usbserial-0254F464
-PLATFORM="esp32:esp32:esp32doit-devkit-v1"
+PLATFORM="esp32:esp32:esp32:PartitionScheme=huge_app"
 IMAGE=${PROJ}.ino.bin
 ACLI=arduino-cli
 #SPEED=460800
 SPEED=230400
 
-# LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\" -DNOWIRE"
-LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\" -DI2C_ADDRESS_BASE=0x50 -DNOWIRE"
-FOLLOWER0_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux1\" -DI2C_ADDRESS=0x50 -DNOWIRE"
-FOLLOWER1_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux2\" -DI2C_ADDRESS=0x51"
-FOLLOWER2_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux3\" -DI2C_ADDRESS=0x52"
+LEADER_PROPERTY=--build-property "build.defines=-DLEADER -DDEVICE_NAME=\"bmux0\""
+FOLLOWER0_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux1\""
+FOLLOWER1_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux2\""
+FOLLOWER2_PROPERTY=--build-property "build.defines=-DDEVICE_NAME=\"bmux3\""
 
 
 # LIBS=/Users/mattd/Library/Arduino15/packages/esp32/hardware/esp32/3.3.12/libraries /Users/mattd/Documents/Arduino/libraries 
