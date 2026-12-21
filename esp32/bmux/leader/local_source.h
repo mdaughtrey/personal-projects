@@ -8,17 +8,19 @@
 class local_source : public source {
 public:
     inline static local_source * instance = nullptr;
-    BluetoothA2DPSink & a2dp_sink;
+    I2SClass i2s;
+    BluetoothA2DPSink a2dp_sink;
 
     static void on_peer_name(char * name)
     {
-        instance->set_peer_name(name);
+        if (instance && name)
+        {
+            instance->set_peer_name(name);
+        }
     }
 
-    local_source(BluetoothA2DPSink & a2dp_sink,
-        const char * device_name,
-        bool output_to_i2s = true,
-        void (*stream_reader_cb)(const uint8_t *, uint32_t) = nullptr);
+    // local_source(HardwareSerial & _uart, const char * device_name);
+    local_source(const char * device_name);
     void vout(const char * fmt, ...);
     void play();
     void pause();
@@ -33,7 +35,6 @@ public:
     void activate();
     void deactivate();
     void set_peer_name(const char * name);
-    const std::string & get_peer_name();
     state_t & get_state();
 };
 

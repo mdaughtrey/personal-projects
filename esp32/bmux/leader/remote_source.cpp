@@ -1,33 +1,37 @@
 #include <Arduino.h>
-#include <esp_now.h>
+#include <HardwareSerial.h>
 #include <cstring>
 #include "remote_source.h"
 
 namespace {
-constexpr uint8_t BROADCAST_MAC[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-constexpr uint32_t RESPONSE_TIMEOUT_MS = 250;
+constexpr uint32_t RESPONSE_TIMEOUT_MS = 1000;
+constexpr uint8_t UART2_TX_PIN = 17;
+
+inline void release_tx_line()
+{
+    pinMode(UART2_TX_PIN, INPUT);
 }
 
-remote_source * remote_source::instance = nullptr;
+inline void drive_tx_line()
+{
+    //pinMode(UART2_TX_PIN, OUTPUT);
+    //uart.begin(UART2_BAUD, SERIAL_8N1, UART2_RX_PIN, UART2_TX_PIN);
+}
+}
+
 volatile bool remote_source::response_ready = false;
 volatile uint16_t remote_source::response_request_id = 0;
 volatile uint8_t remote_source::response_command = 0;
 source::state_t remote_source::response_state = {0, 0};
-char remote_source::response_peer_name[source::PEER_NAME_SIZE] = {0};
+char remote_source::response_peer_name[PEER_NAME_SIZE] = {0};
 
-remote_source::remote_source()
-    : peer_mac{0}, peer_mac_known(false), request_id(1)
+remote_source::remote_source(HardwareSerial & _uart, uint8_t device_address)
+    : uart(_uart),  address(device_address), request_id(1)
 {
-    peer_name = "remote source, unset";
-    instance = this;
-}
-
-remote_source::remote_source(const std::array<uint8_t, 6> &peer)
-    : peer_mac(peer), peer_mac_known(true), request_id(1)
-{
-    peer_name = "remote source, unset";
-    instance = this;
-    ensure_peer(peer_mac.data());
+    uart.begin(UART2_BAUD, SERIAL_8N1, UART2_RX_PIN, UART2_TX_PIN);
+//    release_tx_line();
+    strcpy(state.peer_name, "unset");
+    verbose = true;
 }
 
 void remote_source::vout(const char * fmt, ...)
@@ -47,162 +51,154 @@ void remote_source::vout(const char * fmt, ...)
     Serial.print(buffer);
 }
 
-void remote_source::set_peer_mac(const uint8_t *mac)
+bool remote_source::validate_message(const uart_control_message_t &msg)
 {
-    memcpy(peer_mac.data(), mac, peer_mac.size());
-    peer_mac_known = true;
-    ensure_peer(peer_mac.data());
+    if (msg.magic != UART_MAGIC)
+    {
+        return false;
+    }
+    return msg.checksum == uart_checksum(msg);
 }
 
-bool remote_source::ensure_peer(const uint8_t *mac)
+bool remote_source::read_message(uart_control_message_t &msg, uint32_t timeout_ms)
 {
-    if (esp_now_is_peer_exist(mac))
+    if (!uart)
     {
+        return false;
+    }
+
+    const uint32_t deadline = millis() + timeout_ms;
+    while (millis() < deadline)
+    {
+        if (uart.available() < static_cast<int>(sizeof(uart_control_message_t)))
+        {
+            delay(1);
+            continue;
+        }
+
+        if (uart.peek() != UART_MAGIC)
+        {
+            uart.read();
+            continue;
+        }
+
+        int read_len = uart.readBytes(reinterpret_cast<char *>(&msg), sizeof(uart_control_message_t));
+        if (read_len != static_cast<int>(sizeof(uart_control_message_t)))
+        {
+            continue;
+        }
+        if (!validate_message(msg))
+        {
+            continue;
+        }
+        if (msg.address != address && msg.address != UART_BROADCAST_ADDRESS)
+        {
+            continue;
+        }
         return true;
     }
 
-    esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, mac, sizeof(peer.peer_addr));
-    peer.channel = 0;
-    peer.encrypt = false;
-    esp_err_t add_status = esp_now_add_peer(&peer);
-    if (add_status != ESP_OK)
+    return false;
+}
+
+bool remote_source::send_message(uart_control_message_t &msg)
+{
+    if (!uart)
     {
-        vout("esp_now_add_peer failed: %d\r\n", add_status);
+        vout("no uart?\r\n");
         return false;
     }
-    return true;
+
+    msg.magic = UART_MAGIC;
+    msg.address = address;
+    msg.checksum = uart_checksum(msg);
+
+    uart.begin(UART2_BAUD, SERIAL_8N1, UART2_RX_PIN, UART2_TX_PIN);
+    size_t written = uart.write(reinterpret_cast<const uint8_t *>(&msg), sizeof(msg));
+    uart.flush();
+    release_tx_line();
+    return written == sizeof(msg);
 }
 
 bool remote_source::send_command(remote_command_t command, uint16_t request)
 {
-    const uint8_t *destination = peer_mac_known ? peer_mac.data() : BROADCAST_MAC;
-    if (!ensure_peer(destination))
-    {
-        return false;
-    }
-
-    espnow_message_t message = {};
-    message.type = ESP_NOW_MESSAGE_COMMAND;
-    message.command = static_cast<uint8_t>(command);
-    message.request_id = request;
-
-    esp_err_t send_status = esp_now_send(destination, reinterpret_cast<const uint8_t *>(&message), sizeof(message));
-    if (send_status != ESP_OK)
-    {
-        vout("esp_now_send failed: %d\r\n", send_status);
-        return false;
-    }
-    return true;
+    vout("send_command\r\n");
+    uart_control_message_t msg = {};
+    msg.type = UART_MESSAGE_COMMAND;
+    msg.command = static_cast<uint8_t>(command);
+    msg.request_id = request;
+    return send_message(msg);
 }
 
 bool remote_source::wait_for_response(remote_command_t command, uint16_t request, uint32_t timeout_ms)
 {
+//    release_tx_line();
+    vout("wait_for_response\r\n");
+
     const uint32_t deadline = millis() + timeout_ms;
     while (millis() < deadline)
     {
-        if (response_ready &&
-            response_request_id == request &&
+        uart_control_message_t msg = {};
+        if (!read_message(msg, 5))
+        {
+            continue;
+        }
+        vout("got something\r\n");
+        if (msg.type != UART_MESSAGE_RESPONSE)
+        {
+            continue;
+        }
+        vout("got a response\r\n");
+        response_request_id = msg.request_id;
+        response_command = msg.command;
+        response_state = msg.state;
+        memcpy(response_peer_name, msg.peer_name, PEER_NAME_SIZE);
+        response_ready = true;
+
+        if (response_request_id == request &&
             response_command == static_cast<uint8_t>(command))
         {
             response_ready = false;
+//            drive_tx_line();
             return true;
         }
-        delay(1);
     }
 
-    vout("response timeout command=%u request=%u\r\n", command, request);
+//    drive_tx_line();
+    vout("response timeout command=%s request=%u\r\n", command_text(command).c_str(), request);
     return false;
 }
 
-void remote_source::play()
-{
-    vout("play\r\n");
-    send_command(PLAY, 0);
-}
+void remote_source::play() { send_command(PLAY, 0); }
+void remote_source::pause() { send_command(PAUSE, 0); }
+void remote_source::stop() { send_command(STOP, 0); }
+void remote_source::next_track() { send_command(NEXT_TRACK, 0); }
+void remote_source::prev_track() { send_command(PREV_TRACK, 0); }
+void remote_source::volume_up() { send_command(VOLUME_UP, 0); }
+void remote_source::volume_down() { send_command(VOLUME_DOWN, 0); }
+void remote_source::disconnect() { send_command(DISCONNECT, 0); }
+void remote_source::connect() { send_command(CONNECT, 0); }
+void remote_source::forget() { send_command(FORGET, 0); }
+void remote_source::activate() { send_command(ACTIVATE, 0); }
+void remote_source::deactivate() { send_command(DEACTIVATE, 0); }
 
-void remote_source::pause()
-{
-    vout("pause\r\n");
-    send_command(PAUSE, 0);
-}
-
-void remote_source::stop()
-{
-    vout("stop\r\n");
-    send_command(STOP, 0);
-}
-
-void remote_source::next_track()
-{
-    vout("next_track\r\n");
-    send_command(NEXT_TRACK, 0);
-}
-
-void remote_source::prev_track()
-{
-    vout("prev_track\r\n");
-    send_command(PREV_TRACK, 0);
-}
-
-void remote_source::volume_up()
-{
-    vout("volume_up\r\n");
-    send_command(VOLUME_UP, 0);
-}
-
-void remote_source::volume_down()
-{
-    vout("volume_down\r\n");
-    send_command(VOLUME_DOWN, 0);
-}
-
-void remote_source::disconnect()
-{
-    vout("disconnect\r\n");
-    send_command(DISCONNECT, 0);
-}
-
-void remote_source::connect()
-{
-    vout("connect\r\n");
-    send_command(CONNECT, 0);
-}
-
-void remote_source::forget()
-{
-    vout("forget\r\n");
-    send_command(FORGET, 0);
-}
-
-void remote_source::activate()
-{
-    vout("activate\r\n");
-    send_command(ACTIVATE, 0);
-}
-
-void remote_source::deactivate()
-{
-    vout("deactivate\r\n");
-    send_command(DEACTIVATE, 0);
-}
-
-const std::string & remote_source::get_peer_name()
-{
-    const uint16_t request = request_id++;
-    response_ready = false;
-    if (!send_command(GET_NAME, request))
-    {
-        return peer_name;
-    }
-    if (!wait_for_response(GET_NAME, request, RESPONSE_TIMEOUT_MS))
-    {
-        return peer_name;
-    }
-
-    peer_name.assign(response_peer_name, response_peer_name + PEER_NAME_SIZE);
-    return peer_name;
-}
+//const std::string & remote_source::get_peer_name()
+//{
+//    vout("get_peer_name\r\n");
+//    const uint16_t request = request_id++;
+//    response_ready = false;
+//    if (!send_command(GET_NAME, request))
+//    {
+//        return peer_name;
+//    }
+//    if (!wait_for_response(GET_NAME, request, RESPONSE_TIMEOUT_MS))
+//    {
+//        return peer_name;
+//    }
+//
+//    peer_name.assign(response_peer_name, response_peer_name + PEER_NAME_SIZE);
+//    return peer_name;
+//}
 
 source::state_t & remote_source::get_state()
 {
@@ -218,61 +214,5 @@ source::state_t & remote_source::get_state()
     }
 
     state = response_state;
-    vout("get_state: audio=%u connection=%u\r\n", state.audio, state.connection);
     return state;
-}
-
-void remote_source::handle_espnow_receive(const uint8_t *src_mac, const uint8_t *data, size_t len)
-{
-    if (!instance || len != sizeof(espnow_message_t))
-    {
-        return;
-    }
-
-    espnow_message_t message = {};
-    memcpy(&message, data, sizeof(message));
-    if (message.type != source::ESP_NOW_MESSAGE_RESPONSE)
-    {
-        return;
-    }
-
-    if (instance->peer_mac_known &&
-        memcmp(src_mac, instance->peer_mac.data(), instance->peer_mac.size()) != 0)
-    {
-        return;
-    }
-
-    if (!instance->peer_mac_known)
-    {
-        instance->set_peer_mac(src_mac);
-    }
-
-    response_request_id = message.request_id;
-    response_command = message.command;
-    response_state = message.state;
-    memcpy(response_peer_name, message.peer_name, source::PEER_NAME_SIZE);
-    response_ready = true;
-}
-
-void remote_source::note_peer(const uint8_t *src_mac)
-{
-    if (!instance || !src_mac || instance->peer_mac_known)
-    {
-        return;
-    }
-
-    instance->set_peer_mac(src_mac);
-}
-
-bool remote_source::is_peer(const uint8_t *src_mac)
-{
-    if (!instance || !src_mac)
-    {
-        return false;
-    }
-    if (!instance->peer_mac_known)
-    {
-        return true;
-    }
-    return memcmp(src_mac, instance->peer_mac.data(), instance->peer_mac.size()) == 0;
 }

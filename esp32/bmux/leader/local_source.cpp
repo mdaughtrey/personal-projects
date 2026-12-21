@@ -3,24 +3,17 @@
 #include "local_source.h"
 #include <string>
 
-
 //local_source * local_source::instance = nullptr;
-local_source::local_source(BluetoothA2DPSink & sink,
-    const char * device_name,
-    bool output_to_i2s,
-    void (*stream_reader_cb)(const uint8_t *, uint32_t))
-    :  a2dp_sink(sink)
+local_source::local_source(const char * device_name)
+    : i2s(), a2dp_sink(i2s)
 {
     Serial.printf("Starting with %s\r\n", device_name);
-    if (stream_reader_cb)
-    {
-        a2dp_sink.set_stream_reader(stream_reader_cb, output_to_i2s);
-    }
-    a2dp_sink.start(device_name, true);
-    a2dp_sink.set_peer_name_callback(&local_source::on_peer_name);
-    Serial.printf("Started\r\n");
     local_source::instance = this;
+    a2dp_sink.set_peer_name_callback(&local_source::on_peer_name);
+    a2dp_sink.start(device_name, true);
+    Serial.printf("Started\r\n");
     peer_name = "local source, unset";
+    verbose = true;
 }
 
 void local_source::vout(const char * fmt, ...)
@@ -41,10 +34,11 @@ void local_source::vout(const char * fmt, ...)
 
 void local_source::set_peer_name(const char * name)
 {
-    peer_name.clear();
-    int len = strnlen(name, 20);
-    peer_name.assign(name, len == 20 ? 20 : len);
-    vout("set_peer_name %s\r\n", peer_name.c_str());
+    if (!name)
+    {
+        return;
+    }
+    strncpy(peer_name,  name, 64);
 }
 
 void local_source::play()
@@ -110,6 +104,16 @@ void local_source::forget()
 void local_source::activate()
 {
     vout("activate");
+    i2s.setPins(I2S_BCLK, I2S_LRC, I2S_DOUT);
+    if (!i2s.begin(I2S_MODE_STD, 44100, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH))
+    {
+        while (true)
+        {
+            Serial.println("Failed to initialize I2S!");
+            delay(1000);
+        }
+    }
+    a2dp_sink.set_output(i2s);
     a2dp_sink.set_output_active(true);
 }
 
@@ -117,6 +121,10 @@ void local_source::deactivate()
 {
     vout("deactivate");
     a2dp_sink.set_output_active(false);
+//    i2s.stop()
+    pinMode(source::I2S_BCLK, INPUT);
+    pinMode(source::I2S_LRC, INPUT);
+    pinMode(source::I2S_DOUT, INPUT);
 }
 
 const std::string & local_source::get_peer_name()
@@ -128,10 +136,12 @@ const std::string & local_source::get_peer_name()
 source::state_t & local_source::get_state()
 {
     vout("get_state");
-    state_t state = {
-        static_cast<uint8_t>(a2dp_sink.get_audio_state()),
-        static_cast<uint8_t>(a2dp_sink.get_connection_state())
-    };
-    vout("get_state: audio_state_t %02x connection_state_t %02x\r\n", state.audio, state.connection);
+    state.audio_state = static_cast<uint8_t>(a2dp_sink.get_audio_state());
+    state.connection_state = static_cast<uint8_t>(a2dp_sink.get_connection_state());
+
+    vout("get_state: audio_state_t %02x connection_state_t %02x peer_name %s\r\n",
+           state.audio,
+           state.connection,
+           state.peer_name);
     return state;
 }
