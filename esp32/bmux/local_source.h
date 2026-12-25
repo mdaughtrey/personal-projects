@@ -18,6 +18,7 @@ class LocalSource : public Source, public BluetoothA2DPOutput
     std::mutex output_mutex;
     int sample_rate = 44100;
     bool i2s_active = false;
+    bool playing = false;
 
 public:
     LocalSource(I2SClass &, uint8_t bclk, uint8_t ws, uint8_t dout);

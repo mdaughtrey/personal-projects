@@ -2,7 +2,7 @@ ARDUINO_CLI ?= arduino-cli
 FQBN ?= esp32:esp32:esp32
 UPLOAD_SPEED ?= 460800
 LEADER_PORT ?= /dev/cu.usbserial-0254F464
-FOLLOWER1_PORT=f1
+FOLLOWER1_PORT=/dev/cu.usbserial-5B310120361
 FOLLOWER2_PORT=f2
 FOLLOWER3_PORT=f3
 BUILD_DIR ?= .build
@@ -11,7 +11,7 @@ BOARD = $(FQBN):UploadSpeed=$(UPLOAD_SPEED)
 
 #.PHONY: compile upload
 
-LEADER_BP=--build-path .leader --build-property "compiler.cpp.extra_flags=DLEADER -DBT_NAME=\"MultiSpeaker_0\"" .
+LEADER_BP=--build-path .leader --build-property "compiler.cpp.extra_flags=-DLEADER -DBT_NAME=\"MultiSpeaker_0\"" .
 FOLLOWER1_BP=--build-path .follower1 --build-property "compiler.cpp.extra_flags=-DDEVICE_ID=1 -DBT_NAME=\"MultiSpeaker_1\"" .
 FOLLOWER2_BP=--build-path .follower2 --build-property "compiler.cpp.extra_flags=-DDEVICE_ID=2 -DBT_NAME=\"MultiSpeaker_2\"" .
 FOLLOWER3_BP=--build-path .follower3 --build-property "compiler.cpp.extra_flags=-DDEVICE_ID=3 -DBT_NAME=\"MultiSpeaker_3\"" .
@@ -32,10 +32,10 @@ fb3:
 	$(ARDUINO_CLI) compile --fqbn "$(BOARD)" $(FOLLOWER1_BP)
 
 lu: lb
-	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" --build-path "$(BUILD_DIR)" --port "$(LEADER_PORT)" .
+	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" --build-path .leader --port "$(LEADER_PORT)" .
 
 fu1: fb1
-	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" $(FOLLOWER1_BP) --port "$(FOLLOWER1_PORT)" .
+	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" --build-path .follower1 --port "$(FOLLOWER1_PORT)" .
 
 fu2: fb2
 	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" $(FOLLOWER2_BP) --port "$(FOLLOWER2_PORT)" .

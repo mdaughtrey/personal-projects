@@ -4,12 +4,9 @@ class Source
 {
 public:
 
-    bool playing;
-
     typedef enum
     {
-        CMD_PLAY,
-        CMD_PAUSE,
+        CMD_PLAY_PAUSE,
         CMD_VOLUME_UP,
         CMD_VOLUME_DOWN,
         CMD_NEXT_TRACK,
@@ -18,8 +15,6 @@ public:
         CMD_DEACTIVATE,
         CMD_GET_INFO
     } command_t;
-
-    Source() : playing(false) {}
 
     virtual void play_pause() = 0;
     virtual void volume_up() = 0;
