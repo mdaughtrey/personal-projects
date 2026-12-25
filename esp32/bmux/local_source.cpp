@@ -1,45 +1,102 @@
 #include "local_source.h"
-#include <ESP_I2S.h>
-#include <BluetoothA2DPSink.h>
+#include <driver/gpio.h>
 
-LocalSource::LocalSource(BluetoothA2DPSink & _sink, I2SClass & _i2s) : sink(_sink), i2s(_i2s)
+LocalSource::LocalSource(I2SClass & _i2s, uint8_t bclk, uint8_t ws, uint8_t dout)
+    : sink(nullptr), i2s(_i2s), bclk_pin(bclk), ws_pin(ws), dout_pin(dout)
 {
 }
 
-
-void LocalSource::play(bool set) {
-    // Implementation for playing the local source
+void LocalSource::set_sink(BluetoothA2DPSink * _sink)
+{
+    sink = _sink;
+    sink->set_volume(64);
+    sink->start(BT_NAME)
+//    sink->set_peer_name_callback();
+//            void (*callback)(char* peer_name)) {
 }
 
-void LocalSource::pause() {
-    // Implementation for pausing the local source
+void LocalSource::play_pause()
+{
+    playing = !playing;
+    playing ? sink->play() : sink->pause();
 }
 
-void LocalSource::volume_up() {
-    // Implementation for increasing the volume of the local source
+void LocalSource::volume_up()
+{
+    sink->set_volume(std::min(127, sink->get_volume() + 8));
 }
 
-void LocalSource::volume_down() {
-    // Implementation for decreasing the volume of the local source
+void LocalSource::volume_down()
+{
+    sink->set_volume(std::max(0, sink->get_volume() - 8));
 }
 
-void LocalSource::next_track() {
-    // Implementation for moving to the next track in the local source
+void LocalSource::next_track()
+{
+    sink->next();
 }
 
-void LocalSource::previous_track() {
-    // Implementation for moving to the previous track in the local source  
+void LocalSource::previous_track()
+{
+    sink->previous();
 }
 
 void LocalSource::activate()
 {
-    // Implementation for activating the local source
-    if (!i2s.begin(I2S_MODE_STD, 44100, I2S_BITS, I2S_CHANNELS))
-    {
+    std::lock_guard<std::mutex> lock(output_mutex);
+    if (i2s_active) return;
+
+    i2s.setPins(bclk_pin, ws_pin, dout_pin);
+    i2s_active = i2s.begin(I2S_MODE_STD, sample_rate, I2S_BITS, I2S_CHANNELS);
+    if (!i2s_active) {
+        release_i2s();
+        Serial.println("I2S initialization failed");
     }
 }
 
 void LocalSource::deactivate()
 {
-    i2s.end();
+    std::lock_guard<std::mutex> lock(output_mutex);
+    if (!i2s_active) return;
+
+    i2s_active = false;
+    release_i2s();
+}
+
+void LocalSource::release_i2s()
+{
+    if (!i2s.end()) {
+        Serial.println("I2S shutdown failed");
+    }
+
+    gpio_config_t pins = {};
+    pins.pin_bit_mask = (1ULL << bclk_pin) | (1ULL << ws_pin) | (1ULL << dout_pin);
+    pins.mode = GPIO_MODE_INPUT;
+    if (gpio_config(&pins) != ESP_OK) {
+        Serial.println("Failed to release shared I2S pins");
+    }
+}
+
+void LocalSource::set_sample_rate(int rate)
+{
+    std::lock_guard<std::mutex> lock(output_mutex);
+    sample_rate = rate;
+    if (i2s_active && !i2s.configureTX(rate, I2S_BITS, I2S_CHANNELS)) {
+        Serial.printf("I2S: failed to set sample rate to %d Hz\n", rate);
+    }
+}
+
+size_t LocalSource::write(const uint8_t * data, size_t len)
+{
+    std::lock_guard<std::mutex> lock(output_mutex);
+    if (i2s_active) {
+        size_t written = i2s.write(data, len);
+        if (written != 0) return written;
+    }
+    // Consume discarded data; a zero write would make A2DP retry indefinitely.
+    return len;
+}
+
+void LocalSource::get_info()
+{
 }

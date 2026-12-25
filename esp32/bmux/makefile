@@ -1,21 +1,66 @@
 ARDUINO_CLI ?= arduino-cli
 FQBN ?= esp32:esp32:esp32
 UPLOAD_SPEED ?= 460800
-PORT ?= /dev/cu.usbserial-0254F464
+LEADER_PORT ?= /dev/cu.usbserial-0254F464
+FOLLOWER1_PORT=f1
+FOLLOWER2_PORT=f2
+FOLLOWER3_PORT=f3
 BUILD_DIR ?= .build
 
 BOARD = $(FQBN):UploadSpeed=$(UPLOAD_SPEED)
 
-.PHONY: compile upload
+#.PHONY: compile upload
 
-c:
-	$(ARDUINO_CLI) compile --fqbn "$(BOARD)" --build-path "$(BUILD_DIR)" .
+LEADER_BP=--build-path .leader --build-property "compiler.cpp.extra_flags=DLEADER -DBT_NAME=\"MultiSpeaker_0\"" .
+FOLLOWER1_BP=--build-path .follower1 --build-property "compiler.cpp.extra_flags=-DDEVICE_ID=1 -DBT_NAME=\"MultiSpeaker_1\"" .
+FOLLOWER2_BP=--build-path .follower2 --build-property "compiler.cpp.extra_flags=-DDEVICE_ID=2 -DBT_NAME=\"MultiSpeaker_2\"" .
+FOLLOWER3_BP=--build-path .follower3 --build-property "compiler.cpp.extra_flags=-DDEVICE_ID=3 -DBT_NAME=\"MultiSpeaker_3\"" .
 
-u: compile
-	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" --build-path "$(BUILD_DIR)" --port "$(PORT)" .
+ba: lb fb1 fb2 fb3
+ua: lu fu1 fu2 fu3
 
-s:
-	screen -L ${PORT} 115200
+lb:
+	$(ARDUINO_CLI) compile --fqbn "$(BOARD)" $(LEADER_BP)
+
+fb1:
+	$(ARDUINO_CLI) compile --fqbn "$(BOARD)" $(FOLLOWER1_BP)
+
+fb2:
+	$(ARDUINO_CLI) compile --fqbn "$(BOARD)" $(FOLLOWER2_BP)
+
+fb3:
+	$(ARDUINO_CLI) compile --fqbn "$(BOARD)" $(FOLLOWER1_BP)
+
+lu: lb
+	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" --build-path "$(BUILD_DIR)" --port "$(LEADER_PORT)" .
+
+fu1: fb1
+	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" $(FOLLOWER1_BP) --port "$(FOLLOWER1_PORT)" .
+
+fu2: fb2
+	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" $(FOLLOWER2_BP) --port "$(FOLLOWER2_PORT)" .
+
+fu3: fb3
+	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" $(FOLLOWER3_BP) --port "$(FOLLOWER3_PORT)" .
+
+ls:
+	screen -L ${LEADER_PORT} 115200
+
+fs1:
+	screen -L ${FOLLOWER1_PORT} 115200
+
+fs2:
+	screen -L ${FOLLOWER2_PORT} 115200
+
+fs3:
+	screen -L ${FOLLOWER3_PORT} 115200
+
+sa:
+	left=$(tmux new-window -d -n bmux -P -F '#{pane_id}' screen "$LEADER_PORT" "$baud") && \
+	right=$(tmux split-window -h -d -t "$left" -P -F '#{pane_id}' screen "$FOLLOWER1_PORT" "$baud") && \
+	tmux split-window -v -d -t "$left" screen "$FOLLOWER2_PORT" "$baud" && \ 
+	tmux split-window -v -d -t "$right" screen "$FOLLOWER3_PORT "$baud" && \
+	tmux select-window -t "$left"
 
 ctags:
 	ctags -R . ~/Library/Arduino15/* ~/Documents/Arduino/*

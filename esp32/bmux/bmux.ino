@@ -1,5 +1,6 @@
 #include <ESP_I2S.h>
 #include <BluetoothA2DPSink.h>
+#include <HardwareSerial.h>
 #include "source.h"
 #include "local_source.h"
 
@@ -15,22 +16,20 @@ typedef struct
 constexpr int I2S_BCLK = 26;
 constexpr int I2S_WS = 25;
 constexpr int I2S_DOUT = 22;
-constexpr auto I2S_BITS = I2S_DATA_BIT_WIDTH_16BIT;
-constexpr auto I2S_CHANNELS = I2S_SLOT_MODE_STEREO;
 constexpr auto NUM_SOURCES = 1;
 
 I2SClass i2s;
-BluetoothA2DPSink sink(i2s);
+LocalSource local_source(i2s, I2S_BCLK, I2S_WS, I2S_DOUT);
+BluetoothA2DPSink sink(local_source);
 Command * commandset;
-Source * sources[NUM_SOURCES] = {new LocalSource(sink, i2s)};
+Source * sources[NUM_SOURCES] = {&local_source};
 Source * current_source = sources[0];
 
 
 const char help_help[] PROGMEM = "Help";
 const char help_activate[] PROGMEM = "Activate";
 const char help_deactivate[] PROGMEM = "Deactivate";
-const char help_play[] PROGMEM = "Play";
-const char help_pause[] PROGMEM = "Pause";
+const char help_play[] PROGMEM = "Play/Pause";
 const char help_prev_track[] PROGMEM = "Previous Track";
 const char help_next_track[] PROGMEM = "Next Track";
 const char help_volume_up[] PROGMEM = "Volume Up";
@@ -47,12 +46,21 @@ void help()
     }
 }
 
+//void verbose(const char * fmt, ...)
+//{
+//    char buffer[256];
+//    va_list args;
+//    va_start(args, fmt);
+//    vsnprintf(buffer, 255, fmt, args);
+//    va_end(args);
+//    Serial.print(buffer);
+//}
+
 Command commands_main[] = {
     {'a', FSH(help_activate), [](){ current_source->activate(); }},
     {'d', FSH(help_deactivate), [](){ current_source->deactivate(); }},
     {'h', FSH(help_help), [](){ help();}},
-    {'p', FSH(help_play), [](){ current_source->play(true); }},
-    {'P', FSH(help_pause), [](){ current_source->play(false); }},
+    {'p', FSH(help_play), [](){ current_source->play_pause(); }},
     {'<', FSH(help_prev_track), [](){ current_source->previous_track(); } },
     {'>', FSH(help_next_track), [](){ current_source->next_track();} },
     {'[', FSH(help_volume_down), [](){ current_source->volume_down(); } },
@@ -72,28 +80,66 @@ void handleCommand(uint8_t command)
     }
 }
 
-void updateSampleRate(uint16_t rate) {
-  if (!i2s.configureTX(rate, I2S_BITS, I2S_CHANNELS)) {
-    Serial.printf("I2S: failed to set sample rate to %u Hz\n", rate);
-  }
+void poll_serial()
+{
+    if (!Serial2.available())
+    {
+        return;
+    }
+    uint8_t buffer[4];
+    Serial2.readBytes(buffer, 4);
+    if ((0x02 != buffer[0]) || (device_id != buffer[1]) || (0x03 != buffer[3]))
+    {
+        Serial.printf("Bad frame %02x %02x %02x %02x\r\n", buffer[0], buffer[1], buffer[2], buffer[3]);
+        return;
+    }
+    switch (buffer[2])
+    {
+        case CMD_PLAY_PAUSE:
+            Serial.printf("Play Pause\r\n");
+            current_source->play_pause();
+            break;
+        case CMD_VOLUME_UP:
+            Serial.printf("Volume Up\r\n");
+            current_source->volume_up();
+            break;
+        case CMD_VOLUME_DOWN:
+            Serial.printf("Volume Down\r\n");
+            current_source->volume_down();
+            break;
+        case CMD_NEXT_TRACK:
+            Serial.printf("Next Track\r\n");
+            current_source->next_track();
+            break;
+        case CMD_PREVIOUS_TRACK:
+            Serial.printf("Previous Track\r\n");
+            current_source->previous_track();
+            break;
+        case CMD_ACTIVATE:
+            Serial.printf("Activate\r\n");
+            current_source->activate();
+            break;
+        case CMD_DEACTIVATE:
+            Serial.printf("Deactivate\r\n");
+            current_source->deactivate();
+            break;
+        default:
+            Serial.printf("Unknown command %02x\r\n", buffer[2]);
+            break;
+    }
 }
 
 void setup() {
   Serial.begin(115200);
-  i2s.setPins(I2S_BCLK, I2S_WS, I2S_DOUT);
-  if (!i2s.begin(I2S_MODE_STD, 44100, I2S_BITS, I2S_CHANNELS)) {
-    Serial.println("I2S initialization failed");
-    return;
-  }
-
-  sink.set_sample_rate_callback(updateSampleRate);
-  sink.start("testmux");
+  local_source.set_sink(&sink);
+  current_source->activate();
   Serial.println("Bluetooth A2DP sink: testmux");
   commandset = commands_main;
 }
 
 void loop()
 {
+    poll_serial();
     if (Serial.available())
     {
         handleCommand(Serial.read());
