@@ -44,7 +44,8 @@ fu3: fb3
 	$(ARDUINO_CLI) upload --fqbn "$(BOARD)" $(FOLLOWER3_BP) --port "$(FOLLOWER3_PORT)" .
 
 ls:
-	screen -L ${LEADER_PORT} 115200
+	-rm leader.log
+	screen -c screenrc.leader -L ${LEADER_PORT} 115200
 
 fs1:
 	screen -L ${FOLLOWER1_PORT} 115200

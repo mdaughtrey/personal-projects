@@ -1,0 +1,8 @@
+# Bind to the Pi's trusted LAN address; update this if its address changes.
+bind = "127.0.0.1"
+port = 8765
+device_name = "MultiSpeaker_1"
+adapter = "hci0"
+slots = 4
+# Leave empty to use WirePlumber's default audio output.
+sink = ""

@@ -4,6 +4,7 @@
 LocalSource::LocalSource(I2SClass & _i2s, uint8_t bclk, uint8_t ws, uint8_t dout)
     : sink(nullptr), i2s(_i2s), bclk_pin(bclk), ws_pin(ws), dout_pin(dout)
 {
+    LocalSource::instance = this;
 }
 
 void LocalSource::set_sink(BluetoothA2DPSink * _sink)
@@ -11,6 +12,14 @@ void LocalSource::set_sink(BluetoothA2DPSink * _sink)
     sink = _sink;
     sink->set_volume(64);
     sink->start(BT_NAME);
+    sink->set_peer_name_callback(LocalSource::set_peer_name);
+//    sink->set_avrc_connection_state_callback(connection_state_callback);
+//    sink->set_avrc_rn_playstatus_callback(playstatus_callback);
+
+//  void set_peer_name_callback(void (*callback)(char* peer_name)) {
+//  virtual void set_avrc_connection_state_callback(void (*callback)(bool)) {
+//  virtual void set_avrc_rn_playstatus_callback(
+//      void (*callback)(esp_avrc_playback_stat_t playback)) {
 //    sink->set_peer_name_callback();
 //            void (*callback)(char* peer_name)) {
 }
@@ -104,7 +113,8 @@ size_t LocalSource::write(const uint8_t * data, size_t len)
     return len;
 }
 
-void LocalSource::get_info()
+Source::state_t & LocalSource::get_info()
 {
-    Serial.println("LocalSource::get_info");
+    Serial.printf("LocalSource::get_info [%s]\r\n", state.peer_name);
+    return state;
 }

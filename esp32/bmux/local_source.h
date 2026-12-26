@@ -10,6 +10,7 @@ class LocalSource : public Source, public BluetoothA2DPOutput
 {
     static constexpr auto I2S_BITS = I2S_DATA_BIT_WIDTH_16BIT;
     static constexpr auto I2S_CHANNELS = I2S_SLOT_MODE_STEREO;
+    inline static LocalSource * instance = nullptr;
     I2SClass & i2s;
     BluetoothA2DPSink * sink;
     const uint8_t bclk_pin;
@@ -19,6 +20,14 @@ class LocalSource : public Source, public BluetoothA2DPOutput
     int sample_rate = 44100;
     bool i2s_active = false;
     bool playing = false;
+//    char connection_state[64];
+//    char play_status[64];
+
+    static void set_peer_name(char* peer_name) 
+    {
+        Serial.printf("Received peer name %s\r\n", peer_name);
+        strncpy(instance->state.peer_name, peer_name, 64);
+    }
 
 public:
     LocalSource(I2SClass &, uint8_t bclk, uint8_t ws, uint8_t dout);
@@ -30,7 +39,7 @@ public:
     void previous_track() override;
     void activate() override;
     void deactivate() override;
-    void get_info() override;
+    state_t & get_info() override;
 
 private:
     void release_i2s();

@@ -16,6 +16,13 @@ public:
         CMD_GET_INFO
     } command_t;
 
+    struct __attribute__((packed)) state_t
+    {
+        char peer_name[64] = {0};
+    };
+    static_assert(sizeof(state_t) == 64, "state_t must match the 64-byte UART payload");
+    state_t state;
+
     virtual void play_pause() = 0;
     virtual void volume_up() = 0;
     virtual void volume_down() = 0;
@@ -23,7 +30,7 @@ public:
     virtual void previous_track() = 0;
     virtual void activate() = 0;
     virtual void deactivate() = 0;
-    virtual void get_info() = 0;
+    virtual state_t & get_info() = 0;
 };
 
 #endif // SOURCE_H

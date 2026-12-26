@@ -18,6 +18,7 @@ class RemoteSource : public Source
 
 public:
     uint8_t device_id;
+    Source::state_t remote_state;
     RemoteSource(uint8_t _device_id);
 //    void set_sink(BluetoothA2DPSink * sink);
     void play_pause() override;
@@ -27,7 +28,7 @@ public:
     void previous_track() override;
     void activate() override;
     void deactivate() override;
-    void get_info() override;
+    Source::state_t & get_info() override;
 
 private:
 //    void release_i2s();

@@ -26,16 +26,16 @@ I2SClass i2s;
 LocalSource local_source(i2s, I2S_BCLK, I2S_WS, I2S_DOUT);
 BluetoothA2DPSink sink(local_source);
 Command * commandset;
-std::vector<Source *> sources = {&local_source};
+Sources sources = {&local_source};
 Source * current_source = sources[0];
 #ifdef LEADER
 RemoteSource rs1(1);
 #endif // LEADER
 
 
-const char help_select_source[] PROGMEM = "Select Source";
-const char help_help[] PROGMEM = "Help";
+const char help_select_source[] PROGMEM = "Select Source"; const char help_help[] PROGMEM = "Help";
 const char help_activate[] PROGMEM = "Activate";
+const char help_get_info[] PROGMEM = "Get Info";
 const char help_deactivate[] PROGMEM = "Deactivate";
 const char help_play[] PROGMEM = "Play/Pause";
 const char help_prev_track[] PROGMEM = "Previous Track";
@@ -66,13 +66,24 @@ void help()
 //
 void cmd_select_source(uint8_t source_id)
 {
-    if (source_id >= sources.size() -1)
+    if (source_id >= sources.size())
     {
         return;
     }
     current_source->deactivate();
     current_source = sources[source_id];
     current_source->activate();
+    Serial.printf("Switched to device %d\r\n", source_id);
+}
+
+void cmd_get_info()
+{
+    for (auto iter = sources.begin(); iter != sources.end(); iter++)
+    {
+        Serial.printf("Device %c%s\r\n",
+            current_source == sources[0] ? '*' : ' ',
+            (*iter)->get_info().peer_name);
+    }
 }
 
 Command commands_main[] = {
@@ -81,6 +92,7 @@ Command commands_main[] = {
     {'a', FSH(help_activate), [](){ current_source->activate(); }},
     {'d', FSH(help_deactivate), [](){ current_source->deactivate(); }},
     {'h', FSH(help_help), [](){ help();}},
+    {'i', FSH(help_get_info), [](){ cmd_get_info();}},
     {'p', FSH(help_play), [](){ current_source->play_pause(); }},
     {',', FSH(help_prev_track), [](){ current_source->previous_track(); } },
     {'.', FSH(help_next_track), [](){ current_source->next_track();} },
@@ -145,7 +157,14 @@ void poll_serial()
             Serial.printf("Deactivate\r\n");
             current_source->deactivate();
             break;
-        default:
+      case Source::CMD_GET_INFO:
+      {
+          Serial.printf("Get Info\r\n");
+          Source::state_t &state(current_source->get_info());
+          Serial2.write(reinterpret_cast<char *>(&state), sizeof(state));
+          break;
+      }
+       default:
             Serial.printf("Unknown command %02x\r\n", buffer[2]);
             break;
     }
@@ -160,7 +179,7 @@ void setup() {
   current_source->activate();
   sources.push_back(&rs1);
 #endif // LEADER
-  Serial2.begin(115200);
+  Serial2.begin(115200, SERIAL_8N1, 16, 17);
   commandset = commands_main;
 }
 
