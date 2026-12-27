@@ -1,10 +1,14 @@
 #include <ESP_I2S.h>
 #include <BluetoothA2DPSink.h>
 #include <HardwareSerial.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ArduinoJson.h>
 #include <vector>
 #include "source.h"
 #include "local_source.h"
 #include "remote_source.h"
+#include "vout.h"
 
 #define FSH(s) reinterpret_cast<const __FlashStringHelper *>(s)
 
@@ -18,6 +22,7 @@ typedef struct
 typedef std::vector<Source *> Sources;
 typedef Sources::iterator iSources;
 
+constexpr char SSID[] = "MultiSpeaker";
 constexpr int I2S_BCLK = 26;
 constexpr int I2S_WS = 25;
 constexpr int I2S_DOUT = 22;
@@ -25,23 +30,33 @@ constexpr int I2S_DOUT = 22;
 I2SClass i2s;
 LocalSource local_source(i2s, I2S_BCLK, I2S_WS, I2S_DOUT);
 BluetoothA2DPSink sink(local_source);
+Vout vout;
 Command * commandset;
 Sources sources = {&local_source};
 Source * current_source = sources[0];
 #ifdef LEADER
 RemoteSource rs1(1);
+RemoteSource rs2(2);
+RemoteSource rs3(3);
 #endif // LEADER
 
 
+WebServer server(80);
+
+const char * audio_state_text[4] = {"Suspend", "Started", "Stopped", "Remote Suspend"};
+const char * connection_state_text[4] = {"Disconnected", "Connecting", "Connected", "Disonnecting"};
+
 const char help_select_source[] PROGMEM = "Select Source"; const char help_help[] PROGMEM = "Help";
 const char help_activate[] PROGMEM = "Activate";
-const char help_get_info[] PROGMEM = "Get Info";
+const char help_get_info_all[] PROGMEM = "Get Info All";
+const char help_get_info_current[] PROGMEM = "Get Info Current";
 const char help_deactivate[] PROGMEM = "Deactivate";
 const char help_play[] PROGMEM = "Play/Pause";
 const char help_prev_track[] PROGMEM = "Previous Track";
 const char help_next_track[] PROGMEM = "Next Track";
 const char help_volume_up[] PROGMEM = "Volume Up";
 const char help_volume_down[] PROGMEM = "Volume Down";
+const char help_verbose[] PROGMEM = "Toggle Verbose";
 const char empty[] PROGMEM = "";
 
 const char dashes[] PROGMEM="-------------------------------------------------------\r\n";
@@ -54,16 +69,6 @@ void help()
     }
 }
 
-//void verbose(const char * fmt, ...)
-//{
-//    char buffer[256];
-//    va_list args;
-//    va_start(args, fmt);
-//    vsnprintf(buffer, 255, fmt, args);
-//    va_end(args);
-//    Serial.print(buffer);
-//}
-//
 void cmd_select_source(uint8_t source_id)
 {
     if (source_id >= sources.size())
@@ -73,27 +78,42 @@ void cmd_select_source(uint8_t source_id)
     current_source->deactivate();
     current_source = sources[source_id];
     current_source->activate();
-    Serial.printf("Switched to device %d\r\n", source_id);
+    vout("Switched to device %d\r\n", source_id);
 }
 
-void cmd_get_info()
+void cmd_get_info_all()
 {
-    for (auto iter = sources.begin(); iter != sources.end(); iter++)
+    for (auto ii = 0; ii < sources.size(); ii++)
     {
-        Serial.printf("Device %c%s\r\n",
-            current_source == sources[0] ? '*' : ' ',
-            (*iter)->get_info().peer_name);
+        Source::state_t & state(sources[ii]->get_info());
+        Serial.printf("Device %d: %c[%s] %s %s\r\n",
+            ii+1,
+            current_source == sources[ii] ? '*' : ' ',
+            state.peer_name,
+            connection_state_text[state.connection_state],
+            audio_state_text[state.audio_state]);
     }
 }
 
+void cmd_get_info_current()
+{
+    Serial.printf("Device [%s]\r\n", current_source->get_info().peer_name);
+}
+
 Command commands_main[] = {
+#ifdef LEADER
     {'1', FSH(help_select_source), [](){ cmd_select_source(0); }},
     {'2', FSH(help_select_source), [](){ cmd_select_source(1); }},
+    {'3', FSH(help_select_source), [](){ cmd_select_source(2); }},
+    {'4', FSH(help_select_source), [](){ cmd_select_source(3); }},
+#endif // LEADER
     {'a', FSH(help_activate), [](){ current_source->activate(); }},
     {'d', FSH(help_deactivate), [](){ current_source->deactivate(); }},
     {'h', FSH(help_help), [](){ help();}},
-    {'i', FSH(help_get_info), [](){ cmd_get_info();}},
+    {'i', FSH(help_get_info_all), [](){ cmd_get_info_current();}},
+    {'I', FSH(help_get_info_all), [](){ cmd_get_info_all();}},
     {'p', FSH(help_play), [](){ current_source->play_pause(); }},
+    {'v', FSH(help_verbose), [](){ vout.toggle(); }},
     {',', FSH(help_prev_track), [](){ current_source->previous_track(); } },
     {'.', FSH(help_next_track), [](){ current_source->next_track();} },
     {'[', FSH(help_volume_down), [](){ current_source->volume_down(); } },
@@ -120,67 +140,142 @@ void poll_serial()
     {
         return;
     }
+
+    if (0x02 != Serial2.peek())
+    {
+        Serial2.read();
+        return;
+    }
     uint8_t buffer[4];
     Serial2.readBytes(buffer, 4);
     if ((0x02 != buffer[0]) || (DEVICE_ID != buffer[1]) || (0x03 != buffer[3]))
     {
-        Serial.printf("Bad frame %02x %02x %02x %02x\r\n", buffer[0], buffer[1], buffer[2], buffer[3]);
+        vout("Bad frame/not me %02x %02x %02x %02x\r\n", buffer[0], buffer[1], buffer[2], buffer[3]);
         return;
     }
     switch (buffer[2])
     {
       case Source::CMD_PLAY_PAUSE:
-            Serial.printf("Play Pause\r\n");
+            vout("Play Pause\r\n");
             current_source->play_pause();
             break;
       case Source::CMD_VOLUME_UP:
-            Serial.printf("Volume Up\r\n");
+            vout("Volume Up\r\n");
             current_source->volume_up();
             break;
       case Source::CMD_VOLUME_DOWN:
-            Serial.printf("Volume Down\r\n");
+            vout("Volume Down\r\n");
             current_source->volume_down();
             break;
       case Source::CMD_NEXT_TRACK:
-            Serial.printf("Next Track\r\n");
+            vout("Next Track\r\n");
             current_source->next_track();
             break;
       case Source::CMD_PREVIOUS_TRACK:
-            Serial.printf("Previous Track\r\n");
+            vout("Previous Track\r\n");
             current_source->previous_track();
             break;
       case Source::CMD_ACTIVATE:
-            Serial.printf("Activate\r\n");
+            vout("Activate\r\n");
             current_source->activate();
             break;
       case Source::CMD_DEACTIVATE:
-            Serial.printf("Deactivate\r\n");
+            vout("Deactivate\r\n");
             current_source->deactivate();
             break;
       case Source::CMD_GET_INFO:
       {
-          Serial.printf("Get Info\r\n");
+          size_t wrote;
+          vout("Get Info\r\n");
           Source::state_t &state(current_source->get_info());
-          Serial2.write(reinterpret_cast<char *>(&state), sizeof(state));
+          vout("Get Info peer name is %s\r\n", state.peer_name);
+          Serial2.setPins(-1, 17);
+          wrote = Serial2.write(reinterpret_cast<char *>(&state), sizeof(state));
+          Serial2.flush();
+          pinMode(17, INPUT_PULLUP);
+          vout("CMD_GET_INFO Wrote %d bytes\r\n", wrote);
           break;
       }
        default:
-            Serial.printf("Unknown command %02x\r\n", buffer[2]);
+            vout("Unknown command %02x\r\n", buffer[2]);
             break;
     }
 }
 #endif // LEADER
+       //
+void wifi_setup()
+{
+    WiFi.mode(WIFI_AP);
+    IPAddress local_ip(192, 168, 4, 1);
+    IPAddress gateway(192, 168, 4, 1);
+    IPAddress subnet(255, 255, 255, 0);
+    WiFi.softAPConfig(local_ip, gateway, subnet);
+    WiFi.softAP(SSID);
+    vout("AP SSID %s IP address: %s\r\n", SSID, WiFi.softAPIP().toString().c_str());
+}
+
+void rest_setup()
+{
+    server.on("/info", HTTP_GET, []() {
+        server.send(200, "application/json", "{\"status\": \"ok\"}");
+    });
+    server.on("/playpause", HTTP_GET, []() {
+        current_source->play_pause();
+        server.send(200, "application/json", "{\"status\": \"ok\"}");
+    });
+    server.on("/select", HTTP_GET, []() {
+        uint8_t source_id = server.arg("source_id").toInt();
+        cmd_select_source(source_id);
+        server.send(200, "application/json", "{\"status\": \"ok\"}");
+        });
+    server.on("/volup", HTTP_GET, []() {
+        current_source->volume_up();
+        server.send(200, "application/json", "{\"status\": \"ok\"}");
+    });
+    server.on("/voldown", HTTP_GET, []() {
+        current_source->volume_down();
+        server.send(200, "application/json", "{\"status\": \"ok\"}");
+    });
+    server.on("/prevtrack", HTTP_GET, []() {
+        current_source->previous_track();
+        server.send(200, "application/json", "{\"status\": \"ok\"}");
+    });
+    server.on("/nextrack", HTTP_GET, []() {
+        current_source->next_track();
+        server.send(200, "application/json", "{\"status\": \"ok\"}");
+    });
+    server.on("/activate", HTTP_GET, []() {
+        current_source->activate();
+        server.send(200, "application/json", "{\"status\": \"ok\"}");
+    });
+    server.on("/deactivate", HTTP_GET, []() {
+        current_source->activate();
+        server.send(200, "application/json", "{\"status\": \"ok\"}");
+    });
+
+}
+
 
 void setup() {
   Serial.begin(115200);
   delay(2000);
   local_source.set_sink(&sink);
+  Serial2.begin(115200, SERIAL_8N1, 16, 17);
 #ifdef LEADER
   current_source->activate();
   sources.push_back(&rs1);
+  rs1.deactivate();
+  sources.push_back(&rs2);
+  rs2.deactivate();
+  sources.push_back(&rs3);
+  rs3.deactivate();
+#else // LEADER
+  pinMode(17, INPUT_PULLUP);
 #endif // LEADER
-  Serial2.begin(115200, SERIAL_8N1, 16, 17);
   commandset = commands_main;
+  wifi_setup();
+  rest_setup();
+  vout.set(false);
 }
 
 void loop()

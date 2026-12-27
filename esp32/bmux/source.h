@@ -1,5 +1,8 @@
 #ifndef SOURCE_H
 #define SOURCE_H
+
+#include <BluetoothA2DPSink.h>
+
 class Source
 {
 public:
@@ -18,9 +21,10 @@ public:
 
     struct __attribute__((packed)) state_t
     {
-        char peer_name[64] = {0};
+        char peer_name[64] = {"Not Connected"};
+        esp_a2d_connection_state_t connection_state;
+        esp_a2d_audio_state_t audio_state;
     };
-    static_assert(sizeof(state_t) == 64, "state_t must match the 64-byte UART payload");
     state_t state;
 
     virtual void play_pause() = 0;

@@ -20,13 +20,27 @@ class LocalSource : public Source, public BluetoothA2DPOutput
     int sample_rate = 44100;
     bool i2s_active = false;
     bool playing = false;
-//    char connection_state[64];
-//    char play_status[64];
+    esp_a2d_connection_state_t connection_state;
 
     static void set_peer_name(char* peer_name) 
     {
         Serial.printf("Received peer name %s\r\n", peer_name);
         strncpy(instance->state.peer_name, peer_name, 64);
+    }
+
+    static void set_connection_state(esp_a2d_connection_state_t state, void * ctx)
+    {
+        Serial.printf("set_connection %d\r\n", state);
+        instance->state.connection_state = state;
+        if (ESP_A2D_CONNECTION_STATE_CONNECTED != state)       /*!< connection established */
+        {
+            instance->set_peer_name("Not Connected");
+        }
+    }
+    static void set_audio_state(esp_a2d_audio_state_t state, void * ctx)
+    {
+        instance->state.audio_state = state;
+        instance->playing = (ESP_A2D_AUDIO_STATE_STARTED == state);
     }
 
 public:
