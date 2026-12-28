@@ -69,20 +69,24 @@ void help()
     }
 }
 
-void cmd_select_source(uint8_t source_id)
+bool cmd_select_source(uint8_t source_id)
 {
     if (source_id >= sources.size())
     {
-        return;
+        return false;
     }
     current_source->deactivate();
     current_source = sources[source_id];
     current_source->activate();
     vout("Switched to device %d\r\n", source_id);
+    return true;
 }
 
-void cmd_get_info_all()
+std::string cmd_get_info_all(bool generate_json = false)
 {
+    JsonDocument json;
+    JsonArray devices = json.to<JsonArray>();
+
     for (auto ii = 0; ii < sources.size(); ii++)
     {
         Source::state_t & state(sources[ii]->get_info());
@@ -92,7 +96,17 @@ void cmd_get_info_all()
             state.peer_name,
             connection_state_text[state.connection_state],
             audio_state_text[state.audio_state]);
+
+        if (generate_json)
+        {
+            JsonObject device = devices.add<JsonObject>();
+            device["name"] = state.peer_name;
+            device["connection_state"] = connection_state_text[state.connection_state];
+            device["audio_state"] = audio_state_text[state.audio_state];
+        }
     }
+    serializeJsonPretty(json, Serial);
+    return "";
 }
 
 void cmd_get_info_current()
@@ -111,7 +125,7 @@ Command commands_main[] = {
     {'d', FSH(help_deactivate), [](){ current_source->deactivate(); }},
     {'h', FSH(help_help), [](){ help();}},
     {'i', FSH(help_get_info_all), [](){ cmd_get_info_current();}},
-    {'I', FSH(help_get_info_all), [](){ cmd_get_info_all();}},
+    {'I', FSH(help_get_info_all), [](){ cmd_get_info_all(true);}},
     {'p', FSH(help_play), [](){ current_source->play_pause(); }},
     {'v', FSH(help_verbose), [](){ vout.toggle(); }},
     {',', FSH(help_prev_track), [](){ current_source->previous_track(); } },
@@ -221,36 +235,44 @@ void rest_setup()
     });
     server.on("/playpause", HTTP_GET, []() {
         current_source->play_pause();
-        server.send(200, "application/json", "{\"status\": \"ok\"}");
+        server.send(200); // , "application/json", "{\"status\": \"ok\"}");
     });
     server.on("/select", HTTP_GET, []() {
         uint8_t source_id = server.arg("source_id").toInt();
-        cmd_select_source(source_id);
-        server.send(200, "application/json", "{\"status\": \"ok\"}");
+        if (cmd_select_source(source_id))
+        {
+            //server.send(200, "application/json", "{\"status\": \"ok\"}");
+            server.send(200);
+        }
+        else
+        {
+            //server.send(400, "application/json", "{\"status\": \"invalid source id\"}");
+            server.send(400);
+        }
         });
     server.on("/volup", HTTP_GET, []() {
         current_source->volume_up();
-        server.send(200, "application/json", "{\"status\": \"ok\"}");
+        server.send(200); // , "application/json", "{\"status\": \"ok\"}");
     });
     server.on("/voldown", HTTP_GET, []() {
         current_source->volume_down();
-        server.send(200, "application/json", "{\"status\": \"ok\"}");
+        server.send(200); // , "application/json", "{\"status\": \"ok\"}");
     });
     server.on("/prevtrack", HTTP_GET, []() {
         current_source->previous_track();
-        server.send(200, "application/json", "{\"status\": \"ok\"}");
+        server.send(200); // , "application/json", "{\"status\": \"ok\"}");
     });
     server.on("/nextrack", HTTP_GET, []() {
         current_source->next_track();
-        server.send(200, "application/json", "{\"status\": \"ok\"}");
+        server.send(200); // , "application/json", "{\"status\": \"ok\"}");
     });
     server.on("/activate", HTTP_GET, []() {
         current_source->activate();
-        server.send(200, "application/json", "{\"status\": \"ok\"}");
+        server.send(200); // , "application/json", "{\"status\": \"ok\"}");
     });
     server.on("/deactivate", HTTP_GET, []() {
         current_source->activate();
-        server.send(200, "application/json", "{\"status\": \"ok\"}");
+        server.send(200); // , "application/json", "{\"status\": \"ok\"}");
     });
 
 }
