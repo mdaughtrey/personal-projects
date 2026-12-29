@@ -1,0 +1,184 @@
+openapi: 3.0.3
+info:
+  title: MultiSpeaker Leader API
+  version: 1.0.0
+  description: |
+    Controls the selected Bluetooth audio source on the bmux leader ESP32.
+    Connect the client to the leader's `MultiSpeaker` Wi-Fi access point.
+    The API uses plain HTTP with no authentication. Follower boards do not
+    serve this API. The leader does not send CORS headers, so browser clients
+    must use the same origin or a proxy.
+
+    Media and source commands use GET for compatibility with the firmware.
+    Make these requests explicitly; do not cache, prefetch, or automatically
+    retry them. An HTTP 200 confirms that the leader issued the command,
+    not that the Bluetooth device or a follower completed it. Read `/sources`
+    to check the current selection and Bluetooth/audio state.
+servers:
+  - url: http://192.168.4.1
+    description: Leader ESP32 on its Wi-Fi access point
+paths:
+  /:
+    get:
+      operationId: getControlPage
+      summary: Open the browser control page
+      responses:
+        '200':
+          description: Self-contained HTML control page
+          content:
+            text/html:
+              schema:
+                type: string
+  /info:
+    get:
+      operationId: getInfo
+      summary: Check that the leader HTTP server is reachable
+      responses:
+        '200':
+          description: The leader responded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: ['ok']
+              example: {status: 'ok'}
+  /sources:
+    get:
+      operationId: listSources
+      summary: Read Bluetooth, audio, and selection status for all four sources
+      description: |
+        Array indexes are source IDs: `0` is the leader, and `1` through `3`
+        are followers in order. The web page labels them Source 1 through
+        Source 4. An unresponsive follower keeps its slot in the array.
+      responses:
+        '200':
+          description: Current source status
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 4
+                maxItems: 4
+                items:
+                  $ref: '#/components/schemas/SourceStatus'
+              example:
+                - name: Laptop
+                  connection_state: Connected
+                  audio_state: Started
+                  selected: 'true'
+                - name: Not Connected
+                  connection_state: Disconnected
+                  audio_state: Suspend
+                  selected: 'false'
+                - name: ''
+                  connection_state: Unavailable
+                  audio_state: Unknown
+                  selected: 'false'
+                - name: Phone
+                  connection_state: Connected
+                  audio_state: Suspend
+                  selected: 'false'
+  /select:
+    get:
+      operationId: selectSource
+      summary: Select the source that receives media commands
+      description: Send an explicit source ID from 0 through 3. Read `/sources` to confirm the selection.
+      parameters:
+        - name: source_id
+          in: query
+          required: true
+          description: Zero-based source index; `0` selects the leader.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 3
+          example: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/CommandAccepted'
+        '400':
+          description: The parsed source ID was rejected. The response body is empty.
+  /playpause:
+    get:
+      operationId: togglePlayback
+      summary: Toggle play or pause on the selected source
+      responses:
+        '200':
+          $ref: '#/components/responses/CommandAccepted'
+  /prevtrack:
+    get:
+      operationId: previousTrack
+      summary: Go to the previous track on the selected source
+      responses:
+        '200':
+          $ref: '#/components/responses/CommandAccepted'
+  /nextrack:
+    get:
+      operationId: nextTrack
+      summary: Go to the next track on the selected source
+      responses:
+        '200':
+          $ref: '#/components/responses/CommandAccepted'
+  /voldown:
+    get:
+      operationId: volumeDown
+      summary: Decrease volume on the selected source
+      responses:
+        '200':
+          $ref: '#/components/responses/CommandAccepted'
+  /volup:
+    get:
+      operationId: volumeUp
+      summary: Increase volume on the selected source
+      responses:
+        '200':
+          $ref: '#/components/responses/CommandAccepted'
+  /activate:
+    get:
+      operationId: activateSource
+      summary: Activate the selected source's audio output
+      responses:
+        '200':
+          $ref: '#/components/responses/CommandAccepted'
+  /deactivate:
+    get:
+      operationId: deactivateSource
+      deprecated: true
+      summary: Do not use to deactivate audio output
+      description: The current firmware calls `activate()` on the selected source for this route.
+      responses:
+        '200':
+          $ref: '#/components/responses/CommandAccepted'
+components:
+  schemas:
+    SourceStatus:
+      type: object
+      required: [name, connection_state, audio_state, selected]
+      properties:
+        name:
+          type: string
+          description: Bluetooth peer name, `Not Connected`, or an empty string if the follower did not reply.
+        connection_state:
+          type: string
+          description: Bluetooth connection state. `Unavailable` means the follower did not reply.
+          enum: [Disconnected, Connecting, Connected, Disconnecting, Unknown, Unavailable]
+        audio_state:
+          type: string
+          description: '`Started` means streaming; `Suspend` means not streaming.'
+          enum: [Started, Suspend, Unknown]
+        selected:
+          type: string
+          description: Selection flag encoded as a JSON string, independent of Bluetooth connection or audio state.
+          enum: ['true', 'false']
+  responses:
+    CommandAccepted:
+      description: The leader accepted the command. The response body is empty.

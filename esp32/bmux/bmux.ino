@@ -2,13 +2,16 @@
 #include <BluetoothA2DPSink.h>
 #include <HardwareSerial.h>
 #include <WiFi.h>
-#include <WebServer.h>
 #include <ArduinoJson.h>
 #include <vector>
 #include "source.h"
 #include "local_source.h"
 #include "remote_source.h"
 #include "vout.h"
+#ifdef LEADER
+#include <WebServer.h>
+#include "control_page.h"
+#endif
 
 #define FSH(s) reinterpret_cast<const __FlashStringHelper *>(s)
 
@@ -38,10 +41,10 @@ Source * current_source = sources[0];
 RemoteSource rs1(1);
 RemoteSource rs2(2);
 RemoteSource rs3(3);
+RemoteSource * const followers[] = {&rs1, &rs2, &rs3};
+WebServer server(80);
 #endif // LEADER
 
-
-WebServer server(80);
 
 const char * audio_state_text[4] = {"Suspend", "Started", "Stopped", "Remote Suspend"};
 const char * connection_state_text[4] = {"Disconnected", "Connecting", "Connected", "Disonnecting"};
@@ -82,6 +85,59 @@ bool cmd_select_source(uint8_t source_id)
     return true;
 }
 
+#ifdef LEADER
+std::string cmd_get_info_all(bool generate_json = false, bool print_status = true)
+{
+    JsonDocument json;
+    JsonArray devices = json.to<JsonArray>();
+    for (size_t ii = 0; ii < sources.size(); ii++)
+    {
+        Source::state_t state{};
+        const bool available = ii == 0 ? (state = local_source.get_info(), true)
+                                       : followers[ii - 1]->get_info(state);
+        state.peer_name[sizeof(state.peer_name) - 1] = '\0';
+        const char * name = available ? state.peer_name : "";
+        const char * connection = available ? "Unknown" : "Unavailable";
+        const char * audio = "Unknown";
+
+        if (available)
+        {
+            switch (state.connection_state)
+            {
+                case ESP_A2D_CONNECTION_STATE_DISCONNECTED: connection = "Disconnected"; break;
+                case ESP_A2D_CONNECTION_STATE_CONNECTING: connection = "Connecting"; break;
+                case ESP_A2D_CONNECTION_STATE_CONNECTED: connection = "Connected"; break;
+                case ESP_A2D_CONNECTION_STATE_DISCONNECTING: connection = "Disconnecting"; break;
+                default: break;
+            }
+            if (state.audio_state == ESP_A2D_AUDIO_STATE_STARTED)
+                audio = "Started";
+            else if (state.audio_state == ESP_A2D_AUDIO_STATE_SUSPEND)
+                audio = "Suspend";
+        }
+
+        if (print_status)
+            Serial.printf("Device %u: %c[%s] %s %s\r\n", ii + 1,
+                current_source == sources[ii] ? '*' : ' ', name, connection, audio);
+
+        if (generate_json)
+        {
+            JsonObject device = devices.add<JsonObject>();
+            device["name"] = std::string(name);
+            device["connection_state"] = connection;
+            device["audio_state"] = audio;
+            device["selected"] = current_source == sources[ii] ? "true" : "false";
+        }
+    }
+
+    if (print_status)
+        serializeJsonPretty(json, Serial);
+    std::string result;
+    if (generate_json)
+        serializeJson(json, result);
+    return result;
+}
+#else
 std::string cmd_get_info_all(bool generate_json = false)
 {
     JsonDocument json;
@@ -108,6 +164,7 @@ std::string cmd_get_info_all(bool generate_json = false)
     serializeJsonPretty(json, Serial);
     return "";
 }
+#endif
 
 void cmd_get_info_current()
 {
@@ -228,10 +285,19 @@ void wifi_setup()
     vout("AP SSID %s IP address: %s\r\n", SSID, WiFi.softAPIP().toString().c_str());
 }
 
+#ifdef LEADER
 void rest_setup()
 {
+    server.on("/", HTTP_GET, []() {
+        server.send_P(200, PSTR("text/html; charset=utf-8"), control_page, sizeof(control_page) - 1);
+    });
     server.on("/info", HTTP_GET, []() {
         server.send(200, "application/json", "{\"status\": \"ok\"}");
+    });
+    server.on("/sources", HTTP_GET, []() {
+        const auto json = cmd_get_info_all(true, false);
+        server.sendHeader("Cache-Control", "no-store");
+        server.send(200, "application/json", json.c_str());
     });
     server.on("/playpause", HTTP_GET, []() {
         current_source->play_pause();
@@ -275,7 +341,9 @@ void rest_setup()
         server.send(200); // , "application/json", "{\"status\": \"ok\"}");
     });
 
+    server.begin();
 }
+#endif
 
 
 void setup() {
@@ -285,24 +353,26 @@ void setup() {
   Serial2.begin(115200, SERIAL_8N1, 16, 17);
 #ifdef LEADER
   current_source->activate();
-  sources.push_back(&rs1);
-  rs1.deactivate();
-  sources.push_back(&rs2);
-  rs2.deactivate();
-  sources.push_back(&rs3);
-  rs3.deactivate();
+  for (auto * follower : followers) {
+    sources.push_back(follower);
+    follower->deactivate();
+  }
 #else // LEADER
   pinMode(17, INPUT_PULLUP);
 #endif // LEADER
   commandset = commands_main;
   wifi_setup();
+#ifdef LEADER
   rest_setup();
+#endif
   vout.set(false);
 }
 
 void loop()
 {
-#ifndef LEADER
+#ifdef LEADER
+    server.handleClient();
+#else
     poll_serial();
 #endif // LEADER
     if (Serial.available())

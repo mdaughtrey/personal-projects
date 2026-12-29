@@ -17,6 +17,9 @@ public:
     void activate() override;
     void deactivate() override;
     Source::state_t & get_info() override;
+#ifdef LEADER
+    bool get_info(state_t & snapshot);
+#endif
     size_t serial_write(char *, size_t);
 };
 

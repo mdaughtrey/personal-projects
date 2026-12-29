@@ -71,6 +71,12 @@ void RemoteSource::deactivate()
 
 Source::state_t & RemoteSource::get_info()
 {
+#ifdef LEADER
+    state_t snapshot;
+    if (get_info(snapshot))
+        remote_state = snapshot;
+    return remote_state;
+#else
     vout("Device %d: get_info\r\n", device_id);
     char buffer[4] = { 0x02, device_id, CMD_GET_INFO, 0x03 };
     while (Serial2.available())
@@ -84,4 +90,30 @@ Source::state_t & RemoteSource::get_info()
     vout("get_info read state [%s]\r\n", remote_state.peer_name);
 
     return remote_state;
+#endif
 }
+
+#ifdef LEADER
+bool RemoteSource::get_info(state_t & snapshot)
+{
+    while (Serial2.available())
+        Serial2.read();
+    char request[4] = { 0x02, device_id, CMD_GET_INFO, 0x03 };
+    serial_write(request, sizeof(request));
+
+    constexpr unsigned long reply_timeout_ms = 75;
+    const auto start = millis();
+    auto * bytes = reinterpret_cast<uint8_t *>(&snapshot);
+    size_t received = 0;
+    while (received < sizeof(snapshot) && millis() - start < reply_timeout_ms)
+    {
+        const int byte = Serial2.read();
+        if (byte < 0)
+            delay(1);
+        else
+            bytes[received++] = byte;
+    }
+    snapshot.peer_name[sizeof(snapshot.peer_name) - 1] = '\0';
+    return received == sizeof(snapshot);
+}
+#endif
